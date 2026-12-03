@@ -21,6 +21,8 @@ The IIS WebSocket module is no longer needed: no voice WebSocket goes through th
 
 Leave `SENTIMENT_PROVIDER` unset (`llm`). The bundle doesn't include the optional IndicBERT model or onnxruntime.
 
+Optional: set `LLM_PRICE_INPUT_INR_PER_MILLION` and `LLM_PRICE_OUTPUT_INR_PER_MILLION` to your Sarvam prices so token usage also shows a cost in rupees.
+
 ## Build
 
 ```powershell

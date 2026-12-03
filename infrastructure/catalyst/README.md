@@ -74,6 +74,7 @@ The CLI prints the app URL (`https://kural-…development.catalystappsail.com`).
    - `CORS_ORIGINS` and `PUBLIC_BASE_URL`: the AppSail URL.
    - `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`: your first admin login.
    - `REDIS_URL`: optional.
+   - `LLM_PRICE_INPUT_INR_PER_MILLION` and `LLM_PRICE_OUTPUT_INR_PER_MILLION`: optional, your Sarvam prices, so token usage also shows a cost in rupees.
 3. Restart or redeploy the service (`catalyst deploy`).
 
 On start the app creates the tables in Supabase, creates the admin, and serves the dashboard. Open the URL and

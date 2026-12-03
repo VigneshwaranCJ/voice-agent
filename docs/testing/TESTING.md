@@ -46,10 +46,12 @@ These need `SARVAM_API_KEY`. Voice also needs a Sarvam Voice Agent; see [SARVAM_
 1. **Start the app:** start the backend and frontend, then sign in as `admin@sunrise.local`.
 2. **Property enquiry:** in **Agents → Test chat**, type "I'm looking for a 2BHK apartment in Coimbatore under 70 lakh". Expect Saravanampatti / Peelamedu options. Book a site visit, then check **Business Data**.
 3. **Tamil:** switch mid-chat with "எனக்கு Peelamedu-ல 2BHK வேணும்". The reply should come in Tamil.
-4. **Unhappy caller:** type "I booked a site visit and nobody turned up, I'm really annoyed", then click **End chat**. The chat should show the call's **token usage**, split into agent replies and post-call analysis. In **Calls**, expect:
+4. **Unhappy caller:** type "I booked a site visit and nobody turned up, I'm really annoyed", then click **End chat**. The chat should show the call's **token usage**, split into agent replies and post-call analysis. Rate it with the stars (e.g. 2). In **Calls**, expect:
    - a **negative** sentiment badge;
    - an **AI analysis** card with the caller's quotes and a follow-up;
-   - the call under the **Negative** filter.
+   - the call under the **Negative** filter;
+   - **Caller rating** 2/5 in the Summary card.
 5. **Hospital:** as `admin@carewell.local`, type "I want a cardiologist appointment tomorrow". Expect real slots; confirm one. Then type "my father has chest pain". Expect 108 guidance and a critical escalation.
 6. **Voice:** **Agents → Sarvam Voice Agent → Check connection**, then **Test call**. After hanging up, the transcript and its analysis appear under **Calls**.
-7. **Dashboard:** the overview shows the **Caller sentiment** panel. Its labels link to the filtered Calls list.
+7. **Dashboard:** the overview shows the **Caller sentiment** panel, whose labels link to the filtered Calls list. **Customer satisfaction** shows the average rating and how many calls were rated. The **LLM token usage** panel shows the period's tokens, tokens per day and, with `LLM_PRICE_*` set, cost in rupees.
+8. **Website widget:** open `/widget-demo.html?agent=AGENT_ID`, ask a question, then click a star under **Rate this chat**. The rating stays after a reload and shows on that call's page.

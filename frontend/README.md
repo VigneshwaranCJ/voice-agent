@@ -19,12 +19,13 @@ Start the backend first (see the [root README](../README.md)).
 | Path | What |
 |---|---|
 | `src/pages/` | `Dashboard`, `Agents`, `Calls` (list + call detail), `FollowUps`, `Knowledge`, `BusinessData`, `Team`, `Admin`, `Login` |
-| `src/components/` | Shared UI (`ui.tsx`: `Badge`, `Stat`, `Panel`…), `Select`, `DatePicker`, `Toast`, `TestChat`, `SarvamLink` (agent's Sarvam Voice Agent panel) |
+| `src/components/` | Shared UI (`ui.tsx`: `Badge`, `Stat`, `Panel`…), `Select`, `DatePicker`, `Toast`, `TestChat`, `SarvamLink` (agent's Sarvam Voice Agent panel), `TokenUsage` (token usage card), `StarRating` (1–5 caller rating) |
 | `src/voice/` | Sarvam browser SDK calls: `sarvamCall.ts` (dashboard **Test call**), `widgetEntry.ts` (widget **Call**, built separately) |
 | `src/services/api.ts` | `api()` fetch helper: adds the login token and `X-Tenant-ID`, and sends you to `/login` on 401 |
 | `src/hooks/` | `useApi` (load + reload), `useAuth` (user, tenants, selected tenant), `useDismiss` |
+| `src/utils/tokens.ts` | Token and rupee formatting (`usageLine`, `rupees`, `shortTokens`) |
 | `src/types/index.ts` | API types (`Conversation`, `Analysis`, `Sentiment`…), language names, sentiment badge colours |
-| `public/widget.js` | The website chat widget (Shadow DOM, HTTP only). Embed with `<script src=".../widget.js" data-agent="AGENT_ID" async></script>`; preview at `/widget-demo.html?agent=AGENT_ID` |
+| `public/widget.js` | The website chat widget (Shadow DOM, HTTP only). Embed with `<script src=".../widget.js" data-agent="AGENT_ID" async></script>`; preview at `/widget-demo.html?agent=AGENT_ID`. After the agent replies, it shows a **Rate this chat** star row |
 
 ## What the Calls pages show
 

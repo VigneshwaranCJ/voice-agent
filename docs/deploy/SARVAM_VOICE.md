@@ -78,6 +78,7 @@ The Sarvam agent's prompt, voice and languages are configured in Sarvam. Kural s
 - **Transcripts**: saved under *Calls* (channel `sarvam_voice`) after each call from Sarvam's Analytics API.
 - **Post-call analysis**: once a transcript is saved, the post-call analyst rates the caller's sentiment and records the outcome, a summary, key quotes and follow-ups. It opens a follow-up when a person should call back. This uses `SARVAM_API_KEY`, or local IndicBERT for sentiment with `SENTIMENT_PROVIDER=indicbert`. See [SENTIMENT.md](../setup/SENTIMENT.md) and the `analysis` object in [API.md](../api/API.md).
 - **Token usage**: a voice call's page shows only the tokens of this platform's own requests, which is the post-call analysis. The Sarvam Voice Agent runs its LLM inside Sarvam, and Sarvam's transcript API doesn't report that usage, so it isn't shown or guessed. Check call usage and credits in Sarvam's dashboard. See [token usage in API.md](../api/API.md#token-usage).
+- **Caller rating**: voice calls can't be rated yet, because Sarvam's hosted agent has no rating step. Their call page shows "Not rated", and they don't count towards the dashboard's customer satisfaction.
 
 For a gentle, professional voice: in Sarvam, pick a warm speaker, keep the pace a little under 1.0, and use a prompt
 like "You are {{persona_name}}, the receptionist at {{business_name}}. Be warm, calm and brief; confirm details

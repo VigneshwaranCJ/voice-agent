@@ -58,8 +58,8 @@ The passwords are the values in `.env`; [SETUP.md](docs/setup/SETUP.md) has the 
 
 - **Test chat:** go to **Agents** and chat with an agent.
 - **Voice:** set up a Sarvam Voice Agent first (see [SARVAM_VOICE.md](docs/deploy/SARVAM_VOICE.md)), then use **Test call**.
-- **Calls:** ended conversations show their transcript, tool runs, AI analysis and token usage there.
-- **End chat:** ending a test chat shows how many LLM tokens the call used, split into agent replies and analysis.
+- **Calls:** ended conversations show their transcript, tool runs, AI analysis, caller rating and token usage there.
+- **End chat:** ending a test chat shows how many LLM tokens the call used, split into agent replies and analysis, and lets you rate the chat 1–5 as the caller.
 
 ## Docker (PostgreSQL + Redis)
 
@@ -103,6 +103,6 @@ docker compose up --build
   - optional local IndicBERT sentiment.
 - **Token usage per call:** Sarvam's reported prompt and completion tokens for the agent's replies and the analysis. They are shown when a call ends, on the call page, in the Calls list and as totals on the dashboard, with a cost in rupees once prices are configured. Voice calls show only the analysis tokens, because Sarvam doesn't report the voice agent's own usage.
 - **Post-call rating:** callers rate a widget chat 1–5, and testers rate a test chat when it ends. The dashboard averages the ratings.
-- **Dashboard:** businesses, agents (versioned config), knowledge base, integrations, calls with sentiment, AI analysis and token usage, follow-ups, team, and analytics with caller sentiment.
+- **Dashboard:** businesses, agents (versioned config), knowledge base, integrations, calls with sentiment, AI analysis, ratings and token usage, follow-ups, team, and analytics with caller sentiment, customer satisfaction and LLM token usage.
 
 **Not yet:** bookings over voice, phone channel, pgvector embeddings, OTP caller verification, hotel module. See the [roadmap](docs/ROADMAP.md).
