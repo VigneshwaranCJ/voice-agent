@@ -18,9 +18,20 @@ A full review of the codebase found 10 problems. All 10 are fixed, and each has 
 
 Updated tests:
 - `test_customer_context_across_calls` now checks that no personal data leaks. It used to check that the data was returned.
-- `test_voice_ticket_replaces_jwt_on_websocket` covers finding 5.
+- `test_voice_ticket_replaces_jwt_on_websocket` covered finding 5.
+
+> **Since then (2026-11-20):** the in-house voice pipeline was removed, and voice now runs on hosted Sarvam Voice Agents. Findings 5 and 8 concerned that removed code:
+> - Finding 5: the voice WebSocket and its tickets. Its test was removed with the code.
+> - Finding 8: `voice_profile_id`.
+>
+> Their principles still hold:
+> - **No login JWT in a URL.** The dashboard's Sarvam test call sends the login in a header. Widget routes use the 15-minute widget token.
+> - **Credentials are bound to one agent.** Sarvam tool tokens are per agent and stored hashed.
+>
+> See [SECURITY.md](security/SECURITY.md).
 
 ## Remaining limitations (by design, tracked in the roadmap)
 - **Caller verification.** Being recognised by phone number is not verification. Cancelling or rescheduling still needs the phone number on the booking. Anything more sensitive needs OTP (roadmap, Phase 3).
 - **Multi-instance deploys.** The rate limiter and the retrieval cache live in each process. Use Redis, or a gateway rate limit, when running more than one backend replica.
+- **IndicBERT sentiment thresholds.** They were set from probe sentences, not real calls, and romanised Tamil (Tanglish) is unreliable. See [SENTIMENT.md](setup/SENTIMENT.md).
 - **`FORWARDED_ALLOW_IPS="*"`** in compose is safe only because port 8000 is not published publicly. If you expose the backend directly, set it to your proxy's IP instead.

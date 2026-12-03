@@ -1,31 +1,53 @@
 # Testing
 
 ```bash
-cd backend && uv run pytest -q
+cd backend && uv run pytest -q -p no:cacheprovider -W ignore
 ```
 
-Tests run on a temporary SQLite DB with the demo seed, and a scripted LLM test double (`tests/conftest.py`)
-so tool-calling flows are deterministic. Sarvam STT/TTS sockets are replaced by fakes in `test_voice_session.py`.
+- **Setup:** tests run on a temporary SQLite database with the demo seed. A scripted LLM test double (`ScriptedLLM` in `tests/conftest.py`) makes tool calling and the post-call analyst deterministic, so no Sarvam key is needed.
+- **Sarvam fakes:** the Voice Agents and Analytics HTTP calls are replaced by `httpx.MockTransport` fakes in `test_sarvam_agents.py`.
+- **Real-model tests:** two tests in `test_sentiment_model.py` use the real IndicBERT model and are **skipped** unless it is exported and installed (see [SENTIMENT.md](../setup/SENTIMENT.md)). To include them, run:
 
-| # | Scenario | Test |
+  ```bash
+  cd backend && uv run --extra sentiment python -m pytest -q -p no:cacheprovider -W ignore
+  ```
+
+**Windows:** Smart App Control or WDAC may block the venv's `pytest.exe` launcher ("An Application Control policy has blocked this file"). Run `python -m pytest` instead, as above.
+
+## Scenarios
+
+| # | Scenario | Tests |
 |---|---|---|
 | 1 | Real estate property enquiry | `test_engine_real_estate.py::test_property_enquiry_uses_database`, `test_budget_filter` |
 | 2 | Site visit booking (confirm gate, exec assignment, lead) | `test_site_visit_requires_confirmation_then_books`, `test_site_visit_rejects_past_and_offhours` |
 | 3 | Doctor availability | `test_engine_healthcare.py::test_doctor_availability` |
-| 4 | Appointment booking / double-booking / cancel auth | `test_book_and_double_booking_and_cancel` |
-| 5 | Emergency escalation (EN + Tamil) | `test_emergency_escalates_without_llm`, `test_tamil_emergency`, `test_voice_handoff_event` |
-| 6–7 | Hotel enquiry / reservation | ⬜ hospitality module not built yet |
-| 8–10 | Tamil / English / Tanglish | `test_language_switch_and_prompt`, `test_tanglish_handoff`, `test_typed_tamil_detected_by_script`, `test_voice_turn_bargein_and_language` |
-| 11 | Customer context retrieval | `test_customer_context_across_calls` |
-| 12 | Business DB failure | `test_business_db_failure_is_handled`, `test_llm_failure_fallback_then_escalation` |
+| 4 | Appointment booking, double-booking, cancel authorisation | `test_book_and_double_booking_and_cancel` |
+| 5 | Emergency escalation (EN + Tamil) | `test_emergency_escalates_without_llm`, `test_tamil_emergency` |
+| 6–7 | Hotel enquiry / reservation | ⬜ The hospitality module isn't built yet |
+| 8–10 | Tamil / English / Tanglish | `test_language_switch_and_prompt`, `test_tanglish_handoff`, `test_typed_tamil_detected_by_script` |
+| 11 | Customer context retrieval (no personal data on a phone match) | `test_customer_context_across_calls` |
+| 12 | Business DB failure, LLM failure | `test_business_db_failure_is_handled`, `test_llm_failure_fallback_then_escalation` |
 | 13 | Human handoff | `test_human_handoff_request` |
-| 14 | Tenant isolation | `test_tenant_isolation.py` (API, header spoofing, tools, knowledge, widget tokens) |
-| 15 | Caller interruption | `test_voice_turn_bargein_and_language` |
+| 14 | Tenant isolation | `test_tenant_isolation.py` (API, header spoofing, tools, knowledge, widget tokens); also isolation tests in `test_sarvam_agents.py` and `test_analysis.py` |
+| 15 | Voice on Sarvam Voice Agents | `test_sarvam_agents.py`: tool token auth, read-only tools, one conversation per interaction, session proxy, transcripts, connection check |
+| 16 | Website widget | `test_widget.py`: sessions, agent switch, CORS without preflight, credential scope |
+| 17 | Post-call analyst | `test_analysis.py`: retries on invalid output, fact checks, follow-ups (only one per call), skipped and not-configured cases, voice transcripts, staff re-run, API and isolation |
+| 18 | IndicBERT sentiment | `test_sentiment_model.py`: calibration and combining maths, fallback to the LLM, ONNX matching PyTorch, real-model calls in English, Tamil and Hindi |
+| 19 | Team, follow-ups, email alerts, analytics | `test_team_and_followups.py`, `test_email_alerts.py`, `test_analytics.py`, `test_change_password.py` |
+| 20 | Production config, IIS hosting, seed settings | `test_production.py`, `test_iis_hosting.py`, `test_seed_settings.py` |
+| — | Review fixes regressions | `test_review_fixes.py` (see [REVIEW_FIXES.md](../REVIEW_FIXES.md)) |
 
-## Manual voice test (needs `SARVAM_API_KEY`)
-1. Start backend + frontend, sign in, open **Voice Console**.
-2. Sunrise Realty: "I'm looking for a 2BHK apartment in Coimbatore under 70 lakh" → expect Saravanampatti / Peelamedu options; book a site visit and check **Business Data**.
-3. Switch to Tamil mid-call: "எனக்கு Peelamedu-ல 2BHK வேணும்" → reply in Tamil with the Tamil voice.
-4. Interrupt while the agent is speaking → playback stops immediately.
-5. CareWell: "I want a cardiologist appointment tomorrow" → real slots; confirm; then "my father has chest pain" → 108 guidance + critical escalation.
-6. Check **Calls & Transcripts** for transcript, summary, tool executions and call events.
+## Manual checks
+
+These need `SARVAM_API_KEY`. Voice also needs a Sarvam Voice Agent; see [SARVAM_VOICE.md](../deploy/SARVAM_VOICE.md).
+
+1. **Start the app:** start the backend and frontend, then sign in as `admin@sunrise.local`.
+2. **Property enquiry:** in **Agents → Test chat**, type "I'm looking for a 2BHK apartment in Coimbatore under 70 lakh". Expect Saravanampatti / Peelamedu options. Book a site visit, then check **Business Data**.
+3. **Tamil:** switch mid-chat with "எனக்கு Peelamedu-ல 2BHK வேணும்". The reply should come in Tamil.
+4. **Unhappy caller:** type "I booked a site visit and nobody turned up, I'm really annoyed", then end the chat. In **Calls**, expect:
+   - a **negative** sentiment badge;
+   - an **AI analysis** card with the caller's quotes and a follow-up;
+   - the call under the **Negative** filter.
+5. **Hospital:** as `admin@carewell.local`, type "I want a cardiologist appointment tomorrow". Expect real slots; confirm one. Then type "my father has chest pain". Expect 108 guidance and a critical escalation.
+6. **Voice:** **Agents → Sarvam Voice Agent → Check connection**, then **Test call**. After hanging up, the transcript and its analysis appear under **Calls**.
+7. **Dashboard:** the overview shows the **Caller sentiment** panel. Its labels link to the filtered Calls list.

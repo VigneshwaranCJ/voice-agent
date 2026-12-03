@@ -15,22 +15,29 @@
   - `tenant_agent`: read access and the test console.
 - A non-platform user who sends an `X-Tenant-ID` header for another tenant gets **403**.
 
-### Voice WebSocket credentials
-Browsers can't set headers on a WebSocket, so the credential goes in the query string, which access logs record. To keep that safe, the socket **never accepts login JWTs**. It accepts only these two, and both are bound to a single agent:
+### Voice and widget credentials
+Voice runs on hosted Sarvam Voice Agents. Audio flows between the browser and Sarvam, so no voice WebSocket reaches this platform. (The in-house voice WebSocket and its tickets were removed on 2026-11-20.) **Login JWTs never go in a URL.**
 
 | Credential | Issued by | Lifetime | Usable for |
 |---|---|---|---|
-| Voice ticket (`kind=ws`) | `POST /api/v1/agents/{id}/voice-ticket` (authenticated, same tenant) | 1 min | That agent's WebSocket only |
-| Widget token (`kind=widget`) | `POST /api/v1/public/agents/{id}/session` (agents with `public_widget_enabled`) | 15 min | That agent's WebSocket only |
+| Sarvam tool token (`svt_…`) | `POST /api/v1/agents/{id}/sarvam/token` (tenant admin) | Until rotated or the link is disabled | `POST /sarvam/tools/{tool}` for that one agent. Shown once; only its SHA-256 is stored. Tenant and agent come from the token, never from the body or the model. |
+| Widget token (`kind=widget`) | `POST /api/v1/public/agents/{id}/session` (agents with `public_widget_enabled`) | 15 min | That agent's public chat and widget **Call** routes only |
+| Login JWT | `POST /auth/login` | `JWT_EXPIRE_MINUTES` | REST API. The dashboard's test call sends it in a header (`customHeaders`), never in the URL. |
 
-The REST API rejects both kinds with 401.
+- **Rejected by the REST API:** widget tokens get 401.
+- **Server-side only:** the Sarvam Voice Agents key (`SARVAM_AGENTS_API_KEY`). The session route adds it before forwarding to Sarvam, so the browser never sees it.
+- **Read-only on voice:** only an agent's **read-only** tools run over the tool webhook. Writes (bookings, leads, transfers) are refused until the caller's own "yes" can be verified on that channel.
 
 ## Tenant isolation
 - Every business table has `tenant_id`. Every query filters by the tenant from the token, never from the request body.
 - Tools get `tenant_id` and `agent_id` from the `ToolContext` built by the server. The LLM can't supply or override them.
 - An agent can only call tools enabled for it **and** offered by its industry. Others return `denied`.
 - Knowledge retrieval is scoped to the tenant, plus the agent or shared documents.
-- `tests/test_tenant_isolation.py` covers the API, tools, retrieval and WebSocket isolation.
+- The post-call analyst loads evidence (transcript, tool runs, escalations) only through the conversation's own `tenant_id`, and its re-run and read routes are tenant-scoped.
+- Isolation is tested in:
+  - `tests/test_tenant_isolation.py`: the API, tools, retrieval and widget tokens;
+  - `test_sarvam_agents.py`: tool tokens, links and transcripts;
+  - `test_analysis.py`: analyses, the sentiment filter and analytics.
 
 ## Caller data & personal information
 - **A phone number is identification, not verification.** `identify_customer` links the call to a customer record but returns no stored personal data: no name, appointments or enquiries. The prompt marks the caller as "NOT verified".
@@ -39,6 +46,20 @@ The REST API rejects both kinds with 401.
   - The model can't confirm and execute in the same turn.
   - A question such as "can you confirm…?" doesn't count as a yes.
 - Planned: OTP verification before sharing any stored record.
+
+## Post-call analysis
+- **What leaves the server:** the analyst sends the conversation's transcript, tool names and escalation summaries to the Sarvam LLM. This is the same provider that handles the chat, and it uses `SARVAM_API_KEY`.
+- **Local sentiment:** with `SENTIMENT_PROVIDER=indicbert`, caller messages are scored on the server itself (ONNX Runtime). Nothing is sent anywhere for sentiment.
+- **Personal data:**
+  - The analyst is told to leave phone numbers and personal details out of summaries and follow-ups. That is an instruction to the model, not a filter.
+  - Key quotes are kept only if they appear in the caller's own words. Everything is stored in the business's own tenant.
+- **Only writes:**
+  - its own analysis row;
+  - the conversation's summary and `resolved` flag;
+  - at most **one** `follow_up` escalation per conversation, internal to the business's queue. Turn this off with `ANALYSIS_AUTO_FOLLOW_UP=false`.
+
+  It never contacts the caller or changes bookings.
+- **Re-runs** are audited (`analysis.rerun` in `audit_logs`).
 
 ## Emergency handling (healthcare)
 - A deterministic, word-bounded regex runs **before** the LLM (English, Tamil, Tanglish, Hindi).

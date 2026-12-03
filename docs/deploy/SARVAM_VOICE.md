@@ -76,6 +76,7 @@ The Sarvam agent's prompt, voice and languages are configured in Sarvam. Kural s
   `business_name`, `business_phone`, `business_hours`, `business_services`, `persona_name`, `languages`. Public
   business facts only, never customer data. Declare these variables in the Sarvam agent before enabling.
 - **Transcripts**: saved under *Calls* (channel `sarvam_voice`) after each call from Sarvam's Analytics API.
+- **Post-call analysis**: once a transcript is saved, the post-call analyst rates the caller's sentiment and records the outcome, a summary, key quotes and follow-ups. It opens a follow-up when a person should call back. This uses `SARVAM_API_KEY`, or local IndicBERT for sentiment with `SENTIMENT_PROVIDER=indicbert`. See [SENTIMENT.md](../setup/SENTIMENT.md) and the `analysis` object in [API.md](../api/API.md).
 
 For a gentle, professional voice: in Sarvam, pick a warm speaker, keep the pace a little under 1.0, and use a prompt
 like "You are {{persona_name}}, the receptionist at {{business_name}}. Be warm, calm and brief; confirm details
@@ -85,7 +86,7 @@ back; never guess — use the tools." Enable the agent's languages (e.g. English
 
 | Variable | Where | Purpose |
 |---|---|---|
-| `SARVAM_AGENTS_API_KEY` | backend only | Voice Agents key (indus.sarvam.ai → Samvaad → Settings → API key). Signs calls, fetches transcripts, runs the check. **Separate from `SARVAM_API_KEY`** (the model API key used for text chat). |
+| `SARVAM_AGENTS_API_KEY` | backend only | Voice Agents key (indus.sarvam.ai → Samvaad → Settings → API key). Signs calls, fetches transcripts, runs the check. **Separate from `SARVAM_API_KEY`**, the model API key used for text chat and post-call analysis. |
 | `SARVAM_AGENTS_ORG_ID`, `SARVAM_AGENTS_WORKSPACE_ID` | backend | Defaults for every agent (Deploy with Code page). |
 | `SARVAM_AGENTS_APP_ID` | backend | Default agent id; normally set per agent in the dashboard instead. |
 | `SARVAM_AGENTS_SEND_CONTEXT` | backend | `true` to send business `agent_variables`. Default `false`. |
@@ -109,7 +110,7 @@ hashed tool token. Nothing Sarvam-specific is hard-coded.
 ```bash
 uv run --directory backend uvicorn app.main:app --port 8000 --reload
 npm --prefix frontend run dev                      # http://localhost:5173
-cd backend && uv run pytest -q -p no:cacheprovider -W ignore
+cd backend && uv run pytest -q -p no:cacheprovider -W ignore   # or: uv run python -m pytest … (Windows Smart App Control)
 cd backend && uv run --with pyaudio python scripts/sarvam_voice_call.py --app-id <agent id>   # mic test
 ```
 
