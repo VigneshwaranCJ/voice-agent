@@ -9,7 +9,8 @@ import { Badge, Empty, ErrorNote, Icons, PageHeader, fmtDate, statusTone } from 
 import { useApi } from '../hooks/useApi'
 import { useAuth } from '../hooks/useAuth'
 import { api } from '../services/api'
-import { LANGUAGES, SENTIMENT_TONE, type Analysis, type Conversation, type Message } from '../types'
+import { LANGUAGES, SENTIMENT_TONE, type Analysis, type Conversation, type Message, type Usage } from '../types'
+import { TokenUsage } from '../components/TokenUsage'
 
 const PAGE = 100
 const STATUSES = ['all', 'completed', 'escalated', 'abandoned', 'active'] as const
@@ -61,8 +62,8 @@ export function Calls() {
 
   const exportCsv = () => {
     if (!data?.length) return
-    downloadCsv('calls', ['Started', 'Ended', 'Channel', 'Status', 'Sentiment', 'Outcome', 'Languages', 'Intents', 'Summary'],
-      data.map((c) => [c.created_at, c.ended_at, c.channel, c.status, c.sentiment ?? '', c.outcome ?? '', c.languages_used.map((l) => LANGUAGES[l] ?? l).join(' / '), c.intents.join(' / '), c.summary]))
+    downloadCsv('calls', ['Started', 'Ended', 'Channel', 'Status', 'Sentiment', 'Outcome', 'Tokens', 'Languages', 'Intents', 'Summary'],
+      data.map((c) => [c.created_at, c.ended_at, c.channel, c.status, c.sentiment ?? '', c.outcome ?? '', c.total_tokens != null ? String(c.total_tokens) : '', c.languages_used.map((l) => LANGUAGES[l] ?? l).join(' / '), c.intents.join(' / '), c.summary]))
     toast(`Exported ${data.length} calls`)
   }
   const filtered = status !== 'all' || channel || sentiment || query || from || to
@@ -111,7 +112,7 @@ export function Calls() {
       <div className="card card-table">
         {!data ? <div className="p-6 text-sm text-slate-500">Loading…</div> : data.length ? (
           <table className="table table-stack">
-            <thead><tr><th>Started</th><th>Channel</th><th>Status</th><th>Sentiment</th><th>Languages</th><th>Intents</th><th>Summary</th></tr></thead>
+            <thead><tr><th>Started</th><th>Channel</th><th>Status</th><th>Sentiment</th><th className="text-right">Tokens</th><th>Languages</th><th>Intents</th><th>Summary</th></tr></thead>
             <tbody>{data.map((c) => (
               <tr key={c.id}>
                 <td data-label="Started" className="whitespace-nowrap"><Link className="font-medium text-slate-900 hover:text-brand-500" to={`/calls/${c.id}`}>{fmtDate(c.created_at)}</Link></td>
@@ -121,6 +122,9 @@ export function Calls() {
                   ? <span className="inline-flex items-center gap-1.5"><Badge tone={SENTIMENT_TONE[c.sentiment]}>{c.sentiment}</Badge>
                     {c.needs_human && <span title="A person should follow up" className="text-rose-600">{Icons.alert}</span>}</span>
                   : <span className="text-slate-400">—</span>}</td>
+                <td data-label="Tokens" className="whitespace-nowrap text-right tabular-nums text-slate-600"
+                  title="LLM tokens this platform used for the call (replies + analysis)">
+                  {c.total_tokens != null ? c.total_tokens.toLocaleString() : <span className="text-slate-400">—</span>}</td>
                 <td data-label="Languages">{c.languages_used.map((l) => LANGUAGES[l] ?? l).join(', ')}</td>
                 <td data-label="Intents"><div className="flex flex-wrap gap-1">{c.intents.map((t) => <code key={t} className="whitespace-nowrap rounded-md bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">{t}</code>)}</div></td>
                 <td data-label="Summary" className="max-w-md text-slate-600">{c.summary ?? '—'}</td>
@@ -141,6 +145,7 @@ interface Detail {
   escalations: { id: string; reason: string; priority: string; summary: string; status: string; at: string }[]
   call: { duration_seconds: number | null; status: string; end_reason: string | null } | null
   analysis: Analysis | null
+  usage?: Usage
 }
 
 const signed = (score: number) => `${score > 0 ? '+' : ''}${score.toFixed(2)}`
@@ -251,6 +256,15 @@ export function CallDetail() {
               {data.call?.end_reason && <Badge>{data.call.end_reason}</Badge>}</div>
           </div>
           <AnalysisCard a={data.analysis} ended={c.status !== 'active'} onRerun={rerun} running={analysing} />
+          {data.usage && (
+            <div className="card">
+              <h2 className="card-title mb-2">Token usage</h2>
+              {data.usage.requests ? <TokenUsage usage={data.usage} voice={c.channel === 'sarvam_voice'} />
+                : <p className="text-sm text-slate-500">{c.channel === 'sarvam_voice'
+                  ? 'No LLM requests from this platform yet. The Sarvam voice agent’s own usage isn’t reported by Sarvam.'
+                  : 'No LLM requests yet.'}</p>}
+            </div>
+          )}
           {!!data.escalations.length && (
             <div className="card text-sm"><h2 className="card-title mb-3 text-rose-700">Escalations</h2>
               {data.escalations.map((e) => <div key={e.id} className="mb-2 leading-relaxed"><Badge tone="red">{e.priority}</Badge> <span className="capitalize">{e.reason.replace(/_/g, ' ')}</span> — <span className="text-slate-500">{e.summary}</span></div>)}

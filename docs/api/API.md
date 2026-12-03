@@ -52,7 +52,7 @@ Scope comes from the principal: the selected business's users, or platform admin
 | PUT | `/agents/{id}/config` | Creates a new config version |
 | GET | `/agents/{id}/config/history` | Earlier config versions |
 | POST | `/agents/{id}/chat` | Text test console. Body: `{text, conversation_id?, language?}`. Returns 503 if no Sarvam key is set. |
-| POST | `/conversations/{id}/end` | Ends a text-console conversation and runs the post-call analyst (see [Calls & analytics](#calls--analytics)) |
+| POST | `/conversations/{id}/end` | Ends a text-console conversation and runs the post-call analyst (see [Calls & analytics](#calls--analytics)). Returns `{ok, usage}`, where `usage` is the call's [token usage](#token-usage). Ending an already-ended conversation returns `already_ended: true` and the same usage |
 
 ## Knowledge
 | Method | Path | Notes |
@@ -84,8 +84,8 @@ Scope comes from the principal: the selected business's users, or platform admin
 ## Calls & analytics
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/conversations` | Filters: `status`, `channel`, `language`, `agent_id`, `date_from`, `date_to`, `q` (searches summaries and transcripts), `sentiment` (`positive`, `neutral`, `negative`, `mixed`); `limit` ≤ 500, `offset`. Analysed rows include `sentiment`, `sentiment_score`, `outcome`, `needs_human` |
-| GET | `/conversations/{id}` | Transcript, tool history, escalations and `analysis` (the post-call analyst's findings, or `null`) |
+| GET | `/conversations` | Filters: `status`, `channel`, `language`, `agent_id`, `date_from`, `date_to`, `q` (searches summaries and transcripts), `sentiment` (`positive`, `neutral`, `negative`, `mixed`); `limit` ≤ 500, `offset`. Analysed rows include `sentiment`, `sentiment_score`, `outcome`, `needs_human`. Every row has `total_tokens` (`null` when no token counts were reported) |
+| GET | `/conversations/{id}` | Transcript, tool history, escalations, `analysis` (the post-call analyst's findings, or `null`) and `usage` ([token usage](#token-usage)) |
 | POST | `/conversations/{id}/analysis` | Runs the post-call analyst again on an ended conversation (409 while active). Any role in the business, staff included. Returns the analysis; `status` is `done`, `failed`, `not_configured` or `skipped`. Never opens a second follow-up for the same conversation |
 | GET | `/escalations`, `/leads`, `/appointments` | Leads and escalations include `assigned_to` and `notes`. Follow-ups the analyst opened have reason `follow_up` and `context.source = "post_call_analysis"` |
 | PATCH | `/leads/{id}` | `{status?, assigned_to?, notes?}`; `assigned_to: null` unassigns |
@@ -105,6 +105,21 @@ Scope comes from the principal: the selected business's users, or platform admin
 | `agent_issues` | Where the AI agent fell short |
 | `checks` | Corrections the fact checks made, and notes (e.g. IndicBERT and the LLM disagreed, or IndicBERT couldn't run) |
 | `attempts`, `model`, `error`, `updated_at` | How many LLM tries it took; the LLM used; the failure reason; when it last ran |
+
+### Token usage
+Tokens of every LLM request this platform made for a conversation: the agent's replies (`reply`) and the post-call analyst (`analysis`, including retries and re-runs). They come from the provider's `usage` field (Sarvam reports them). One row per request is stored in `llm_usage`.
+
+```json
+{"requests": 2, "unreported": 0, "prompt_tokens": 3156, "completion_tokens": 218, "total_tokens": 3374,
+ "reasoning_tokens": 0, "cached_tokens": 0,
+ "by_purpose": {"reply": {"requests": 1, "total_tokens": 2079, "...": "same fields"},
+                "analysis": {"requests": 1, "total_tokens": 1295, "...": "same fields"}},
+ "models": ["sarvam-105b-conversations"]}
+```
+
+- **Missing counts:** a token field is `null`, not `0`, when no request reported it. `unreported` counts the requests that gave no numbers.
+- **Guardrail turns** (e.g. an emergency) make no LLM request.
+- **Voice calls:** the Sarvam Voice Agent runs its own model inside Sarvam, and **Sarvam doesn't report that usage**. Voice calls show only the analysis.
 
 ## Public widget
 | Method | Path | Notes |
@@ -129,7 +144,7 @@ so no WebSocket passes through our host. (The platform's own STT → LLM → TTS
 | POST | `/sarvam/tools/{tool_name}` | Called by Sarvam. `Authorization: Bearer <tool token>`, body = tool arguments as JSON, optional `X-Interaction-Id` (groups a call's tool runs into one conversation). Tenant and agent come from the token. Only the agent's enabled **read-only** tools run; write tools (bookings, leads, transfers) return `ok: false` because the caller's own confirmation can't be checked on this channel yet. 401 for a bad or disabled token. |
 | GET | `/agents/{id}/sarvam/call-config` | `{org_id, workspace_id, app_id, agent_variables?}` for a dashboard test call (link values, else `SARVAM_AGENTS_*_ID` defaults; `agent_variables` only with `SARVAM_AGENTS_SEND_CONTEXT=true`). 404 if the agent can't take calls. |
 | POST | `/agents/{id}/sarvam/check` | Tenant admin. Server-side connection check with Sarvam's Python SDK (`AsyncSamvaadAgent`, headless): connects, streams silence, waits for the greeting, always `stop()`s. Returns `{connected, interaction_id, agent_spoke, agent_audio_ms, first_agent_text, error, seconds}`. 409 if a check for this agent is already running. Uses a few seconds of Sarvam call time. |
-| POST | `/agents/{id}/sarvam/calls` | `{interaction_id}` after a dashboard test call: fetches Sarvam's transcript (Analytics API `GET /analytics/v1/{org}/{ws}/{app}/transcripts/{interaction_id}`, key server-side) and stores it under Calls (channel `sarvam_voice`, same conversation as that call's tool runs). `pending: true` while Sarvam hasn't finished it (nothing stored; retry). Idempotent. Once stored, the post-call analyst runs and `analysis` in the response gives its `status`. |
+| POST | `/agents/{id}/sarvam/calls` | `{interaction_id}` after a dashboard test call: fetches Sarvam's transcript (Analytics API `GET /analytics/v1/{org}/{ws}/{app}/transcripts/{interaction_id}`, key server-side) and stores it under Calls (channel `sarvam_voice`, same conversation as that call's tool runs). `pending: true` while Sarvam hasn't finished it (nothing stored; retry). Idempotent. Once stored, the post-call analyst runs. `analysis` in the response gives its `status`, and `usage` gives the call's [token usage](#token-usage) (analysis only). |
 | POST | `/public/sarvam/calls` | Same for the website widget: `{token, interaction_id}`, any Content-Type. Returns only `{ok, pending}`; the transcript goes to the business's dashboard. |
 | POST | `/conversations/{id}/sarvam-transcript` | Re-fetch a Sarvam call's transcript (the call record keeps the interaction id in `call_sessions.external_ref`). |
 | GET | `/sarvam/runtime/{agent_id}/orgs/{org}/workspaces/{ws}/apps/{app}/url` | For the Sarvam browser SDK as `baseUrl` (`/api/v1/sarvam/runtime/{agent_id}/`, login in `customHeaders`). Ids must match the link. Adds `X-API-Key: SARVAM_AGENTS_API_KEY` server-side and returns Sarvam's `{url, reference_id}`. 503 if the key isn't set, 402 if Sarvam is out of credits. |

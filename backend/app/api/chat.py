@@ -17,6 +17,7 @@ from app.llm.sarvam import SarvamLLM, get_llm
 from app.core.deps import DB, Principal, tenant_scope
 from app.models import Agent, Conversation
 from app.orchestration.engine import AgentEngine, greeting_for
+from app.llm.usage import conversation_usage
 from app.orchestration.lifecycle import end_conversation, start_conversation
 from app.schemas.api import ChatIn, ChatOut
 from app.security.crypto import create_access_token, decode_token
@@ -171,6 +172,7 @@ async def end_chat(conv_id: str, p: Principal = Depends(tenant_scope), db: Async
                                                             Conversation.id == conv_id))).scalar_one_or_none()
         if not conv:
             raise HTTPException(404, "Conversation not found")
-        return {"ok": True, "already_ended": True}
+        return {"ok": True, "already_ended": True, "usage": await conversation_usage(db, p.tenant_id, conv_id)}
     await end_conversation(db, state, "ended_by_user")
-    return {"ok": True}
+    # Token usage of the whole call (replies + post-call analysis), shown when the chat ends.
+    return {"ok": True, "usage": await conversation_usage(db, p.tenant_id, conv_id)}

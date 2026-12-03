@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api } from '../services/api'
-import { LANGUAGES } from '../types'
+import { LANGUAGES, type Usage } from '../types'
 import { Select } from './Select'
+import { TokenUsage } from './TokenUsage'
 import { Badge } from './ui'
 
 interface ChatOut {
   conversation_id: string; reply: string; language: string; escalated: boolean
   tool_calls: { name: string }[]; events: { type: string; message?: string }[]
 }
-interface Line { role: 'user' | 'agent' | 'system'; text: string; language?: string; tools?: string[]; escalated?: boolean }
+interface Line {
+  role: 'user' | 'agent' | 'system' | 'ended'; text: string; language?: string; tools?: string[]; escalated?: boolean
+  usage?: Usage | null
+}
 
 /** Chat with an agent's saved configuration over plain HTTP (same engine, tools and guardrails as voice calls).
  *  Works on hosts that block WebSockets, and doesn't need a microphone. */
@@ -26,10 +30,20 @@ export default function TestChat({ agentId, languages }: { agentId: string; lang
   // End the test conversation when leaving, so it shows as completed (with a summary) under Calls.
   useEffect(() => () => { if (convRef.current) api(`/conversations/${convRef.current}/end`, { method: 'POST' }).catch(() => {}) }, [agentId])
 
-  const restart = async () => {
-    if (conv) await api(`/conversations/${conv}/end`, { method: 'POST' }).catch(() => {})
-    setConv(null); setLines([])
+  /** End the chat: it's analysed and saved under Calls, and its token usage is shown. */
+  const endChat = async (): Promise<Line | null> => {
+    if (!conv) return null
+    setBusy(true)
+    try {
+      const r = await api<{ usage?: Usage }>(`/conversations/${conv}/end`, { method: 'POST' })
+      return { role: 'ended', text: 'Chat ended and saved under Calls.', usage: r.usage ?? null }
+    } catch (e) {
+      return { role: 'system', text: `Couldn't end the chat: ${(e as Error).message}` }
+    } finally { setConv(null); setBusy(false) }
   }
+  const end = async () => { const line = await endChat(); if (line) setLines((l) => [...l, line]) }
+  // New chat: end the current one, keep only its usage summary.
+  const restart = async () => { const line = await endChat(); setLines(line ? [line] : []) }
 
   const send = async (e: FormEvent) => {
     e.preventDefault()
@@ -57,6 +71,7 @@ export default function TestChat({ agentId, languages }: { agentId: string; lang
         <div className="flex items-center gap-2">
           <Select label="Reply language" size="sm" className="w-auto min-w-40" value={language} onChange={setLanguage}
             options={[{ value: '', label: 'Auto language' }, ...languages.map((l) => ({ value: l, label: LANGUAGES[l] ?? l }))]} />
+          <button className="btn-ghost btn-sm" onClick={end} disabled={!conv || busy}>End chat</button>
           <button className="btn-ghost btn-sm" onClick={restart} disabled={!lines.length || busy}>New chat</button>
         </div>
       </div>
@@ -64,6 +79,11 @@ export default function TestChat({ agentId, languages }: { agentId: string; lang
         {!lines.length && <div className="pt-24 text-center text-sm text-slate-500">Ask what a customer would ask, e.g. “What are your opening hours?”</div>}
         {lines.map((l, i) => l.role === 'system' ? (
           <div key={i} className="text-center text-sm text-rose-600">{l.text}</div>
+        ) : l.role === 'ended' ? (
+          <div key={i} className="mx-auto max-w-sm rounded-2xl bg-white p-4 ring-1 ring-black/5">
+            <div className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-500">{l.text} Token usage</div>
+            {l.usage ? <TokenUsage usage={l.usage} /> : <div className="text-sm text-slate-500">Usage isn't available.</div>}
+          </div>
         ) : (
           <div key={i} className={`flex ${l.role === 'user' ? 'justify-end' : ''}`}>
             <div className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${l.role === 'user' ? 'bg-brand-600 text-white' : 'bg-white ring-1 ring-black/5'}`}>

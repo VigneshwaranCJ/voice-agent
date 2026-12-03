@@ -47,6 +47,8 @@ export interface Conversation {
   id: string; agent_id: string; channel: string; status: string; language: string | null
   languages_used: string[]; intents: string[]; summary: string | null; resolved: boolean | null
   created_at: string; ended_at: string | null
+  /** Tokens of this platform's LLM requests for the conversation (replies + analysis), when the provider reported them. */
+  total_tokens?: number | null
   /** From the post-call analyst, once it has analysed the conversation. */
   sentiment?: Sentiment | null; sentiment_score?: number | null; outcome?: string | null; needs_human?: boolean
 }
@@ -64,6 +66,15 @@ export interface Analysis {
   agent_issues: string[]; checks: string[]; escalation_id: string | null; attempts: number; model: string | null
   error: string | null; updated_at: string
 }
+
+/** Token counts; null when the provider didn't report them (never shown as 0). */
+export interface TokenCounts {
+  requests: number; unreported: number
+  prompt_tokens: number | null; completion_tokens: number | null; total_tokens: number | null
+  reasoning_tokens: number | null; cached_tokens: number | null
+}
+/** A call's token usage: totals, per purpose ("reply" = the agent's answers, "analysis" = post-call analyst). */
+export interface Usage extends TokenCounts { by_purpose: Record<string, TokenCounts>; models: string[] }
 
 export const SENTIMENT_TONE: Record<Sentiment, 'green' | 'gray' | 'red' | 'amber'> = {
   positive: 'green', neutral: 'gray', negative: 'red', mixed: 'amber',

@@ -31,6 +31,7 @@ from app.core.config import get_settings
 from app.core.deps import DB, Principal, audit, tenant_admin_scope, tenant_scope
 from app.core.logging import log
 from app.core.timeutil import as_utc
+from app.llm.usage import conversation_usage
 from app.models import Agent, AnalyticsEvent, CallSession, Conversation, ConversationMessage, SarvamAgentLink
 from app.security.crypto import new_token
 from app.seed import LANGS
@@ -240,8 +241,10 @@ async def save_transcript(db: AsyncSession, link: SarvamAgentLink, interaction_i
     await db.commit()
     # Post-call analyst: summary, sentiment, outcome, follow-ups. Best-effort; its row records any failure.
     analysis = await analyse_conversation(db, link.tenant_id, conv_id)
+    # Only this platform's LLM requests (the analysis): Sarvam doesn't report the voice agent's own token usage.
     return {"ok": True, "pending": False, "conversation_id": conv_id, "messages": len(messages),
-            "analysis": analysis.status if analysis else None}
+            "analysis": analysis.status if analysis else None,
+            "usage": await conversation_usage(db, link.tenant_id, conv_id)}
 
 
 class CallIn(BaseModel):

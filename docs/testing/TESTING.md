@@ -33,6 +33,7 @@ cd backend && uv run pytest -q -p no:cacheprovider -W ignore
 | 16 | Website widget | `test_widget.py`: sessions, agent switch, CORS without preflight, credential scope |
 | 17 | Post-call analyst | `test_analysis.py`: retries on invalid output, fact checks, follow-ups (only one per call), skipped and not-configured cases, voice transcripts, staff re-run, API and isolation |
 | 18 | IndicBERT sentiment | `test_sentiment_model.py`: calibration and combining maths, fallback to the LLM, ONNX matching PyTorch, real-model calls in English, Tamil and Hindi |
+| 18b | Token usage per call | `test_usage.py`: Sarvam `usage` parsing; reply and analysis totals returned when a chat ends; unreported counts are never shown as 0; usage survives a tool rollback; guardrail turns use no tokens; failed analysis attempts still count; voice shows analysis only; isolation |
 | 19 | Team, follow-ups, email alerts, analytics | `test_team_and_followups.py`, `test_email_alerts.py`, `test_analytics.py`, `test_change_password.py` |
 | 20 | Production config, IIS hosting, seed settings | `test_production.py`, `test_iis_hosting.py`, `test_seed_settings.py` |
 | — | Review fixes regressions | `test_review_fixes.py` (see [REVIEW_FIXES.md](../REVIEW_FIXES.md)) |
@@ -44,7 +45,7 @@ These need `SARVAM_API_KEY`. Voice also needs a Sarvam Voice Agent; see [SARVAM_
 1. **Start the app:** start the backend and frontend, then sign in as `admin@sunrise.local`.
 2. **Property enquiry:** in **Agents → Test chat**, type "I'm looking for a 2BHK apartment in Coimbatore under 70 lakh". Expect Saravanampatti / Peelamedu options. Book a site visit, then check **Business Data**.
 3. **Tamil:** switch mid-chat with "எனக்கு Peelamedu-ல 2BHK வேணும்". The reply should come in Tamil.
-4. **Unhappy caller:** type "I booked a site visit and nobody turned up, I'm really annoyed", then end the chat. In **Calls**, expect:
+4. **Unhappy caller:** type "I booked a site visit and nobody turned up, I'm really annoyed", then click **End chat**. The chat should show the call's **token usage**, split into agent replies and post-call analysis. In **Calls**, expect:
    - a **negative** sentiment badge;
    - an **AI analysis** card with the caller's quotes and a follow-up;
    - the call under the **Negative** filter.

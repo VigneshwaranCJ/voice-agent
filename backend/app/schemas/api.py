@@ -186,6 +186,8 @@ class ConversationOut(ORM):
     sentiment_score: float | None = None
     outcome: str | None = None
     needs_human: bool = False
+    # Tokens of the LLM requests this platform made for the conversation (replies + analysis), if reported.
+    total_tokens: int | None = None
 
 
 class MessageOut(ORM):
