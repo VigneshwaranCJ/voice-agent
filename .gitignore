@@ -23,3 +23,5 @@ uploads/
 /deploy/
 
 *.zip
+# Exported sentiment model (scripts/export_sentiment_onnx.py); ~1.3 GB
+backend/models/

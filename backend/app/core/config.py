@@ -66,6 +66,12 @@ class Settings(BaseSettings):
 
     # Post-call analyst agent: opens a follow-up in the team's queue when it finds a caller needs a person.
     analysis_auto_follow_up: bool = True
+    # Who judges caller sentiment: "llm" (the Sarvam model, as part of the analysis) or "indicbert" (local
+    # ai4bharat/IndicBERTv2-alpha-SentimentClassification via ONNX; needs `uv sync --extra sentiment` and an export
+    # from scripts/export_sentiment_onnx.py). If IndicBERT can't run, the LLM's judgement is used and the call says so.
+    sentiment_provider: str = Field(default="llm", pattern="^(llm|indicbert)$")
+    sentiment_model_dir: str = "models/indicbert-sentiment"
+    sentiment_quantized: bool = True  # model.int8.onnx (~4x smaller, near-identical scores) instead of model.onnx
 
     # Engine limits
     llm_timeout_seconds: float = 20.0

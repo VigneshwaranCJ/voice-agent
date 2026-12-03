@@ -166,6 +166,7 @@ function AnalysisCard({ a, ended, onRerun, running }: { a: Analysis | null; ende
         {a.sentiment_score != null && <span className="tabular-nums text-slate-600" title="−1 very negative … +1 very positive">{signed(a.sentiment_score)}</span>}
         {a.sentiment_trend && <span className="text-slate-500">· {a.sentiment_trend}</span>}
       </div>
+      {a.sentiment_source && <div className="-mt-1.5 text-xs text-slate-500">Sentiment by <span className="font-mono">{a.sentiment_source}</span></div>}
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5">
         {a.outcome && <><dt className="text-slate-500">Outcome</dt><dd className="capitalize text-slate-900">{words(a.outcome)}</dd></>}
         <dt className="text-slate-500">Resolved</dt><dd className="text-slate-900">{a.resolved ? 'Yes' : 'No'}</dd>
@@ -191,7 +192,7 @@ function AnalysisCard({ a, ended, onRerun, running }: { a: Analysis | null; ende
         </div>
       )}
       {!!a.checks.length && (
-        <details className="text-xs text-slate-500"><summary className="cursor-pointer">Fact checks corrected {a.checks.length} finding{a.checks.length > 1 ? 's' : ''}</summary>
+        <details className="text-xs text-slate-500"><summary className="cursor-pointer">Checks and notes ({a.checks.length})</summary>
           <ul className="mt-1 list-disc pl-5">{a.checks.map((x) => <li key={x}>{x}</li>)}</ul></details>
       )}
     </div>

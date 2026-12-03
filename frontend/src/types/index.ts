@@ -57,6 +57,8 @@ export type Sentiment = 'positive' | 'neutral' | 'negative' | 'mixed'
 export interface Analysis {
   status: 'done' | 'failed' | 'not_configured' | 'skipped'
   sentiment: Sentiment | null; sentiment_score: number | null; sentiment_trend: 'improving' | 'steady' | 'worsening' | null
+  /** Who judged the sentiment: the LLM's model name, or the local classifier (IndicBERTv2-alpha-SentimentClassification). */
+  sentiment_source: string | null
   emotions: string[]; outcome: string | null; resolved: boolean | null; summary: string | null; topics: string[]
   key_quotes: string[]; follow_ups: { action: string; priority: 'low' | 'normal' | 'high' }[]; needs_human: boolean
   agent_issues: string[]; checks: string[]; escalation_id: string | null; attempts: number; model: string | null

@@ -73,6 +73,8 @@ Structured facts (availability, pricing, schedules) are *never* put in the promp
 4. **Verify.** Recorded facts override the model. Quotes not found in the caller's words are dropped. "booked" needs a successful booking tool run, and "lead_captured" a successful write tool. Escalated conversations stay escalated. Each correction is listed in `checks`.
 5. **Act.** It saves one `conversation_analyses` row per conversation and replaces the conversation's summary. It sets `resolved` if nothing else did. If a person should follow up and nothing is open, it opens a `follow_up` escalation, once per conversation.
 
+With `SENTIMENT_PROVIDER=indicbert`, a local classifier owns the sentiment label, score and trend. It is ai4bharat/IndicBERTv2-alpha-SentimentClassification, run with ONNX Runtime (`app/analysis/sentiment.py`). It scores each caller message and combines the scores; the LLM's view is kept as a note. If the classifier can't run, the LLM's sentiment is used. See `docs/setup/SENTIMENT.md`.
+
 It never raises for model trouble. The row's `status` (`done`, `failed`, `not_configured`, `skipped`) says what happened. It is industry-agnostic: it reads tool registry flags, never industry tables.
 
 ### Tenant isolation
