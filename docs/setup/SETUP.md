@@ -34,9 +34,18 @@
 
 The backend reads `.env` from either the repo root or `backend/`. On first start it creates the SQLite database and seeds the two fictional businesses, as long as `SEED_DEMO_DATA=true`.
 
+The demo passwords are the `SEED_*` values in `.env`. The defaults are `ChangeMe-Admin-123` for the platform admin and `ChangeMe-Tenant-123` for the two businesses. They're used only when the database is first seeded; to reseed, stop the server and delete `backend/voicecare.db`.
+
+**Optional features**
+- **Voice calls:** Sarvam Voice Agents need `SARVAM_AGENTS_API_KEY` and a linked agent. See [SARVAM_VOICE.md](../deploy/SARVAM_VOICE.md).
+- **Post-call analysis:** runs automatically when a conversation ends, using `SARVAM_API_KEY`. Set `ANALYSIS_AUTO_FOLLOW_UP=false` to stop it from opening follow-ups.
+- **Local IndicBERT sentiment:** `SENTIMENT_PROVIDER=indicbert`. It needs `uv sync --extra sentiment` and a one-time model export. After that, start the backend with `--extra sentiment`, because a plain `uv run` removes the extra's packages. See [SENTIMENT.md](SENTIMENT.md).
+- **Email alerts:** set `SMTP_*` and `PUBLIC_BASE_URL`.
+
 **Windows notes**
 - Install the `tzdata` package. It is already a dependency.
 - If a console print of Tamil text fails, set `PYTHONIOENCODING=utf-8`.
+- If Smart App Control or WDAC blocks a venv launcher such as `pytest.exe` ("An Application Control policy has blocked this file"), run it through Python: `uv run python -m pytest`. It also blocks PyTorch, which is why the IndicBERT export runs in WSL or Docker.
 
 ## 2. Docker (PostgreSQL + Redis + nginx)
 
@@ -44,7 +53,8 @@ The backend reads `.env` from either the repo root or `backend/`. On first start
 docker compose up --build
 ```
 
-- **Dashboard and API** are at <http://localhost:8080>. nginx proxies `/api` and the voice WebSocket.
+- **Dashboard and API** are at <http://localhost:8080>. nginx proxies `/api`.
+- **Local IndicBERT sentiment:** build with `docker compose build --build-arg SENTIMENT=true backend`. The export runs in a throwaway build stage, so the image contains no PyTorch.
 - **The backend** is reachable only from this machine, at `127.0.0.1:8000`, by design. The rate limiter can only see real client IPs when requests come through nginx (see `docs/security/SECURITY.md`).
 - **Migrations:** the backend runs `alembic upgrade head` on start.
 
@@ -93,6 +103,6 @@ API docs (`/docs`) are turned off in production.
 
 ## 5. Running tests
 ```bash
-cd backend && uv run pytest -q
+cd backend && uv run pytest -q -p no:cacheprovider -W ignore
 ```
-See `docs/testing/TESTING.md`. The tests use a scripted LLM and need no Sarvam key.
+See [TESTING.md](../testing/TESTING.md). The tests use a scripted LLM and need no Sarvam key.

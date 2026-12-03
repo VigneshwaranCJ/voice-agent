@@ -1,38 +1,64 @@
-# VoiceCare — Multi-Industry AI Customer Care Voice Platform (Sarvam AI)
+# VoiceCare: multi-industry AI customer-care voice platform (Sarvam AI)
 
-One shared voice-agent engine; each business (tenant) gets its own data, knowledge base, agent personality,
-voice, languages, tools and escalation rules. MVP ships two fictional demo businesses: **Sunrise Realty**
-(real estate, Coimbatore/Chennai) and **CareWell Multispeciality Hospital** (Chennai), in English + Tamil.
+One shared agent engine. Each business (tenant) gets its own data, knowledge base, agent personality, languages, tools and escalation rules. Two fictional demo businesses are included, in English and Tamil:
 
-- Architecture: [docs/architecture/ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md)
-- Roadmap / status: [docs/ROADMAP.md](docs/ROADMAP.md)
-- Testing: [docs/testing/TESTING.md](docs/testing/TESTING.md)
-- Setup & production checklist: [docs/setup/SETUP.md](docs/setup/SETUP.md)
-- API + voice WebSocket protocol: [docs/api/API.md](docs/api/API.md)
-- Security model: [docs/security/SECURITY.md](docs/security/SECURITY.md)
-- Review fixes log: [docs/REVIEW_FIXES.md](docs/REVIEW_FIXES.md)
+- **Sunrise Realty:** real estate in Coimbatore and Chennai.
+- **CareWell Multispeciality Hospital:** a hospital in Chennai.
+
+Voice calls run on hosted **Sarvam Voice Agents**, which call this platform's tools over HTTPS. Text chat and the website widget use the platform's own engine. After every conversation, a **post-call analyst agent** records:
+
+- sentiment;
+- the outcome;
+- a summary;
+- the caller's own words;
+- follow-ups.
+
+Sentiment can optionally come from a local IndicBERT model instead of the LLM.
+
+| Doc | What's in it |
+|---|---|
+| [ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md) | Components, engine, analyst agent, tenant isolation, data model |
+| [ROADMAP.md](docs/ROADMAP.md) | What's done and what's next |
+| [SETUP.md](docs/setup/SETUP.md) | Local, Docker and production setup, plus the production checklist |
+| [SENTIMENT.md](docs/setup/SENTIMENT.md) | Optional IndicBERT sentiment model (ONNX) |
+| [SARVAM_VOICE.md](docs/deploy/SARVAM_VOICE.md) | Voice on Sarvam Voice Agents: architecture and setup |
+| [API.md](docs/api/API.md) | REST API reference |
+| [SECURITY.md](docs/security/SECURITY.md) | Security model |
+| [TESTING.md](docs/testing/TESTING.md) | Test suite and manual checks |
+| [REVIEW_FIXES.md](docs/REVIEW_FIXES.md) | Codebase review fixes log |
+| [Catalyst](infrastructure/catalyst/README.md) · [IIS](infrastructure/iis/README.md) | Hosting without Docker |
 
 ## Quick start (local, no Docker)
 
-Prereqs: Python 3.12+ with [uv](https://docs.astral.sh/uv/), Node 20+.
+You need Python 3.12+ with [uv](https://docs.astral.sh/uv/), and Node 20+.
 
 ```bash
 cp .env.example .env
 ```
 
-Put your key from https://dashboard.sarvam.ai in `.env` as `SARVAM_API_KEY=...` (without it the dashboard works
-but speech and AI replies are disabled; deterministic guardrails such as emergency escalation still respond).
+Put your key from https://dashboard.sarvam.ai in `.env` as `SARVAM_API_KEY=...`. Without it the dashboard still works, but AI replies and post-call analysis are off. Deterministic guardrails, such as emergency escalation, still respond.
 
 ```bash
-cd backend && uv sync && uv run uvicorn app.main:app --reload --port 8000
+uv run --directory backend uvicorn app.main:app --port 8000 --reload
 ```
 
 ```bash
-cd frontend && npm install && npm run dev
+npm --prefix frontend install && npm --prefix frontend run dev
 ```
 
-Open http://localhost:5173 and sign in with a seed account from `.env.example`. Go to **Voice Console**, pick an
-agent, click **Start voice call**, and talk in English or Tamil. Interrupt the agent any time.
+Open http://localhost:5173 and sign in with a demo account:
+
+| Email | Password |
+|---|---|
+| `admin@platform.local` | `SEED_ADMIN_PASSWORD` |
+| `admin@sunrise.local` | `SEED_TENANT_PASSWORD` |
+| `admin@carewell.local` | `SEED_TENANT_PASSWORD` |
+
+The passwords are the values in `.env`; [SETUP.md](docs/setup/SETUP.md) has the defaults.
+
+- **Test chat:** go to **Agents** and chat with an agent.
+- **Voice:** set up a Sarvam Voice Agent first (see [SARVAM_VOICE.md](docs/deploy/SARVAM_VOICE.md)), then use **Test call**.
+- **Calls:** ended conversations show their transcript, tool runs and AI analysis there.
 
 ## Docker (PostgreSQL + Redis)
 
@@ -40,26 +66,39 @@ agent, click **Start voice call**, and talk in English or Tamil. Interrupt the a
 docker compose up --build
 ```
 
-Dashboard and API on http://localhost:8080 (nginx). The backend's own port 8000 is bound to localhost only. The backend runs `alembic upgrade head` on start.
+- **Where:** the dashboard and API are on http://localhost:8080, through nginx. The backend's own port 8000 is bound to localhost only.
+- **Migrations:** the backend runs `alembic upgrade head` on start.
+- **Local IndicBERT sentiment:** add `--build-arg SENTIMENT=true` (see [SENTIMENT.md](docs/setup/SENTIMENT.md)).
 
 ## Environment variables
 
+`.env.example` documents every variable. The main ones:
+
 | Variable | Required | Purpose |
 |---|---|---|
-| `SARVAM_API_KEY` | yes (for voice/AI) | Sarvam STT, TTS and LLM |
-| `SARVAM_STT_MODEL` / `SARVAM_TTS_MODEL` / `SARVAM_LLM_MODEL` | no | default `saaras:v4` / `bulbul:v4-flash` / `sarvam-105b-conversations` |
-| `DATABASE_URL` | no | SQLite by default; `postgresql+asyncpg://…` for Postgres |
-| `REDIS_URL` | no | live conversation state (in-process if unset) |
-| `JWT_SECRET`, `ENCRYPTION_KEY` | yes outside dev | token signing; Fernet key for stored integration credentials |
-| `SEED_*` | dev only | demo accounts |
+| `SARVAM_API_KEY` | For AI | Sarvam LLM for text chat, the widget and post-call analysis |
+| `SARVAM_LLM_MODEL` | No | Default `sarvam-105b-conversations` |
+| `SARVAM_AGENTS_API_KEY`, `SARVAM_AGENTS_*_ID` | For voice | Sarvam Voice Agents: signing calls, transcripts, connection check |
+| `DATABASE_URL` | No | SQLite by default; `postgresql+asyncpg://…` for Postgres |
+| `REDIS_URL` | No | Live conversation state (in-process if unset) |
+| `JWT_SECRET`, `ENCRYPTION_KEY` | Outside dev | Token signing; Fernet key for stored integration credentials |
+| `ANALYSIS_AUTO_FOLLOW_UP` | No | The analyst opens a follow-up when a caller needs a person (default `true`) |
+| `SENTIMENT_PROVIDER` | No | `llm` (default) or `indicbert` |
+| `SMTP_*`, `PUBLIC_BASE_URL` | No | Email alerts to business admins |
+| `SEED_*` | Dev only | Demo accounts |
 
 ## What works today
-- Multi-tenant API with JWT/RBAC, audit log, tenant-isolated data, tools and knowledge retrieval
-- Real-time browser voice: Sarvam realtime STT → agent engine (tool calling) → Sarvam streaming TTS, with barge-in,
-  silence handling, language switching (Tamil ⇄ English) and per-language Bulbul v4 voices
-- Real estate + hospital tools against real database tables; bookings need explicit confirmation
-- Emergency/human-request guardrails, escalation records with context, call summaries, transcripts, tool history
-- Admin dashboard for businesses, agents (versioned config), voice, knowledge base, integrations, calls, analytics
 
-Not yet: phone channel, pgvector embeddings, OTP caller verification, hotel module.
-See the roadmap.
+- **Multi-tenant API:** JWT and role-based access, audit log, and tenant-isolated data, tools and knowledge retrieval.
+- **Voice on Sarvam Voice Agents:** per-agent links, hashed tool tokens, read-only tool webhook, browser calls from the dashboard and the website widget, and transcripts saved under Calls.
+- **Text test chat and website chat widget**, on the platform's own engine: guardrails → context → LLM ⇄ tools.
+- **Industry tools against real tables:** real estate and hospital. Bookings need the caller's explicit yes.
+- **Guardrails:** emergency and human-request detection, with escalation records and context.
+- **Post-call analyst agent:**
+  - sentiment, outcome, summary, key quotes and follow-ups;
+  - self-correction and fact checks;
+  - automatic follow-ups;
+  - optional local IndicBERT sentiment.
+- **Dashboard:** businesses, agents (versioned config), knowledge base, integrations, calls with sentiment and AI analysis, follow-ups, team, and analytics with caller sentiment.
+
+**Not yet:** bookings over voice, phone channel, pgvector embeddings, OTP caller verification, hotel module. See the [roadmap](docs/ROADMAP.md).

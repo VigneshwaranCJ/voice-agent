@@ -1,6 +1,8 @@
 # Deploy on Zoho Catalyst AppSail + Supabase
 
-One AppSail service runs everything (API, WebSockets, dashboard) on Catalyst's managed **Python 3.12** runtime.
+One AppSail service runs everything (API, website widget, dashboard) on Catalyst's managed **Python 3.12** runtime.
+Voice calls run on hosted Sarvam Voice Agents. The browser talks to Sarvam directly, so AppSail only serves short HTTPS
+requests (see [SARVAM_VOICE.md](../../docs/deploy/SARVAM_VOICE.md)).
 The database is **Supabase PostgreSQL**. No Docker is needed: the build folder already contains every dependency,
 compiled for Linux.
 
@@ -8,7 +10,7 @@ compiled for Linux.
 
 | Catalyst limit (from the AppSail docs) | Effect here |
 |---|---|
-| A request must finish within **30 seconds** (support can raise it) | Dashboard, text chat and the website widget are fine. A **voice call is one long WebSocket**, so it will be cut at 30 s unless Zoho raises the limit, and WebSocket support itself isn't documented. Test voice after the first deploy (step 6). |
+| A request must finish within **30 seconds** (support can raise it) | Dashboard, text chat, the website widget and voice are fine: the call's audio WebSocket runs between the browser and Sarvam, not through AppSail. The longest request here is the admin connection check (about 10–20 s). Ending a conversation, or saving a call's transcript, also waits for the post-call analysis. That is usually one LLM call of about 1 s. In the worst case the analyst retries up to 3 times at up to `LLM_TIMEOUT_SECONDS` (20 s) each, which can pass 30 s. The conversation is saved before analysis starts, so it isn't lost; if a request does time out, use **Re-run** on the call. |
 | Instances stop when idle (after about 5 minutes) and cold-start on the next request | The first request after a quiet period is slower. Nothing is lost: data lives in Supabase. |
 | Up to **5 instances**, local disk not persistent | SQLite can't be used (hence Supabase). Live chat/call state is per instance, so add **Redis** (`REDIS_URL`) for reliable multi-instance chats. |
 | The app must listen within **10 seconds** of starting | Handled: the port opens immediately (≈2 s on a cold Linux start) and requests queue until the app is ready (≈8 s); Python is precompiled. |
@@ -66,7 +68,9 @@ The CLI prints the app URL (`https://kural-…development.catalystappsail.com`).
 1. Go to AppSail > `kural` > **Configuration** > **Environment variables** (Development).
 2. Add every variable from `deploy\catalyst-env.txt`:
    - `DATABASE_URL`: the Supabase string from step 1.
-   - `SARVAM_API_KEY`: your key.
+   - `SARVAM_API_KEY`: your key, for text chat and post-call analysis.
+   - `SARVAM_AGENTS_API_KEY` and `SARVAM_AGENTS_*_ID`: for voice (see [SARVAM_VOICE.md](../../docs/deploy/SARVAM_VOICE.md)).
+   - Leave `SENTIMENT_PROVIDER` unset (`llm`). The local IndicBERT model needs about 250 MB plus onnxruntime, which this bundle doesn't include.
    - `CORS_ORIGINS` and `PUBLIC_BASE_URL`: the AppSail URL.
    - `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`: your first admin login.
    - `REDIS_URL`: optional.
@@ -82,14 +86,13 @@ environment (they're separate per environment). The production URL is `https://k
 
 ## 6. Test voice
 
-Open the dashboard on the AppSail URL (it's HTTPS), go to **Voice** and start a call.
+Voice needs a Sarvam Voice Agent with tools pointing at this service's public URL. Set that up first, following [SARVAM_VOICE.md](../../docs/deploy/SARVAM_VOICE.md). Then open the dashboard on the AppSail URL (it's HTTPS) and go to **Agents → (agent) → Sarvam Voice Agent**:
 
-- **The agent greets you and keeps talking:** voice works.
-- **The call can't connect, or drops at about 30 s:** ask Catalyst support (support@zohocatalyst.com):
+1. Click **Check connection**. It makes a ~10 s headless call that checks the key, ids, agent version and credits.
+2. Click **Test call** and talk to the agent.
+3. After hanging up, the call appears under **Calls** with its transcript and AI analysis. If Sarvam hasn't finished the transcript yet, use **Refresh transcript**.
 
-  > Our AppSail service `kural` (project …) serves a WebSocket endpoint at `/api/v1/voice/ws` for live voice
-  > calls lasting up to 30 minutes. Please confirm AppSail supports WebSocket upgrades, and raise the request
-  > timeout for this service (currently 30 s) to 30 minutes.
+If the check fails, its message says what's wrong: a rejected key, unknown ids, or no credits (402). AppSail doesn't need WebSocket support for any of this.
 
 ## 7. Your domain (app.kuralai.com)
 

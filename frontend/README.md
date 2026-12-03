@@ -1,32 +1,42 @@
-# React + TypeScript + Vite
+# VoiceCare dashboard (frontend)
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+React 19 + TypeScript + Vite + Tailwind. It is the business dashboard, plus the embeddable website widget.
 
-Currently, two official plugins are available:
+## Commands
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+npm install
+npm run dev          # http://localhost:5173 — proxies /api and /health to the backend on :8000
+npx tsc --noEmit     # type-check
+npm run lint         # oxlint
+npm run build        # dist/: dashboard, then dist/sarvam-voice.js (widget voice bundle, vite.voice.config.ts)
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+Start the backend first (see the [root README](../README.md)).
+
+## Layout
+
+| Path | What |
+|---|---|
+| `src/pages/` | `Dashboard`, `Agents`, `Calls` (list + call detail), `FollowUps`, `Knowledge`, `BusinessData`, `Team`, `Admin`, `Login` |
+| `src/components/` | Shared UI (`ui.tsx`: `Badge`, `Stat`, `Panel`…), `Select`, `DatePicker`, `Toast`, `TestChat`, `SarvamLink` (agent's Sarvam Voice Agent panel) |
+| `src/voice/` | Sarvam browser SDK calls: `sarvamCall.ts` (dashboard **Test call**), `widgetEntry.ts` (widget **Call**, built separately) |
+| `src/services/api.ts` | `api()` fetch helper: adds the login token and `X-Tenant-ID`, and sends you to `/login` on 401 |
+| `src/hooks/` | `useApi` (load + reload), `useAuth` (user, tenants, selected tenant), `useDismiss` |
+| `src/types/index.ts` | API types (`Conversation`, `Analysis`, `Sentiment`…), language names, sentiment badge colours |
+| `public/widget.js` | The website chat widget (Shadow DOM, HTTP only). Embed with `<script src=".../widget.js" data-agent="AGENT_ID" async></script>`; preview at `/widget-demo.html?agent=AGENT_ID` |
+
+## What the Calls pages show
+
+- **Calls list:**
+  - filters for status, channel, **sentiment** and dates, plus transcript search;
+  - a sentiment column, with an alert icon when a person should follow up;
+  - CSV export with sentiment and outcome.
+
+  It accepts `?sentiment=negative` (or another label), which the dashboard's **Caller sentiment** panel links to.
+- **Call detail:**
+  - the transcript, summary, escalations and tool runs;
+  - an **AI analysis** card: sentiment, score and trend, who judged it (LLM or IndicBERT), outcome, emotions, topics, the caller's quotes, follow-ups, where the agent fell short, and the fact checks;
+  - **Re-run** runs the analyst again.
+
+The API is described in [docs/api/API.md](../docs/api/API.md).

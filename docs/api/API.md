@@ -12,7 +12,7 @@ A platform admin picks a tenant by adding:
 X-Tenant-ID: <tenant_id>
 ```
 
-Interactive docs are at `/docs` (FastAPI OpenAPI).
+Interactive docs are at `/docs` (FastAPI OpenAPI). They are turned off when `ENVIRONMENT` isn't `development`.
 
 ## Auth
 | Method | Path | Notes |
@@ -52,7 +52,7 @@ Scope comes from the principal: the selected business's users, or platform admin
 | PUT | `/agents/{id}/config` | Creates a new config version |
 | GET | `/agents/{id}/config/history` | Earlier config versions |
 | POST | `/agents/{id}/chat` | Text test console. Body: `{text, conversation_id?, language?}`. Returns 503 if no Sarvam key is set. |
-| POST | `/conversations/{id}/end` | Ends a text-console conversation |
+| POST | `/conversations/{id}/end` | Ends a text-console conversation and runs the post-call analyst (see [Calls & analytics](#calls--analytics)) |
 
 ## Knowledge
 | Method | Path | Notes |
@@ -86,18 +86,32 @@ Scope comes from the principal: the selected business's users, or platform admin
 |---|---|---|
 | GET | `/conversations` | Filters: `status`, `channel`, `language`, `agent_id`, `date_from`, `date_to`, `q` (searches summaries and transcripts), `sentiment` (`positive`, `neutral`, `negative`, `mixed`); `limit` ≤ 500, `offset`. Analysed rows include `sentiment`, `sentiment_score`, `outcome`, `needs_human` |
 | GET | `/conversations/{id}` | Transcript, tool history, escalations and `analysis` (the post-call analyst's findings, or `null`) |
-| POST | `/conversations/{id}/analysis` | Runs the post-call analyst again on an ended conversation (409 while active). Returns the analysis; `status` is `done`, `failed`, `not_configured` or `skipped` |
-| GET | `/escalations`, `/leads`, `/appointments` | Leads and escalations include `assigned_to` and `notes` |
+| POST | `/conversations/{id}/analysis` | Runs the post-call analyst again on an ended conversation (409 while active). Any role in the business, staff included. Returns the analysis; `status` is `done`, `failed`, `not_configured` or `skipped`. Never opens a second follow-up for the same conversation |
+| GET | `/escalations`, `/leads`, `/appointments` | Leads and escalations include `assigned_to` and `notes`. Follow-ups the analyst opened have reason `follow_up` and `context.source = "post_call_analysis"` |
 | PATCH | `/leads/{id}` | `{status?, assigned_to?, notes?}`; `assigned_to: null` unassigns |
 | PATCH | `/escalations/{id}` | `{status?, assigned_to?, notes?}`; assigning an open escalation marks it `assigned` |
 | GET | `/analytics/overview` | KPIs; `daily` and `hours` are in the business's timezone; `leads`, `escalations` by status; `sentiment` (`analysed`, `by_label`, `average_score`, `needs_human`) |
+
+### The `analysis` object
+| Field | Meaning |
+|---|---|
+| `status` | `done` (findings below), `failed` (`error` says why), `not_configured` (no `SARVAM_API_KEY`), `skipped` (the caller said nothing) |
+| `sentiment`, `sentiment_score`, `sentiment_trend` | `positive` / `neutral` / `negative` / `mixed`; −1 to 1; `improving` / `steady` / `worsening` |
+| `sentiment_source` | Who judged sentiment: the LLM's model name, or `IndicBERTv2-alpha-SentimentClassification` when `SENTIMENT_PROVIDER=indicbert` |
+| `outcome`, `resolved` | `resolved`, `booked`, `lead_captured`, `information_only`, `escalated`, `unresolved` or `abandoned`; whether the caller's main need was met |
+| `summary`, `topics`, `emotions` | For the team, in English |
+| `key_quotes` | The caller's own words, checked against the transcript |
+| `follow_ups`, `needs_human`, `escalation_id` | Next steps (`{action, priority}`); whether a person should call back; the follow-up the analyst opened, if any |
+| `agent_issues` | Where the AI agent fell short |
+| `checks` | Corrections the fact checks made, and notes (e.g. IndicBERT and the LLM disagreed, or IndicBERT couldn't run) |
+| `attempts`, `model`, `error`, `updated_at` | How many LLM tries it took; the LLM used; the failure reason; when it last ran |
 
 ## Public widget
 | Method | Path | Notes |
 |---|---|---|
 | POST | `/public/agents/{id}/session` | Returns a 15-min widget token plus the agent's greeting. Only for agents with `public_widget_enabled`. |
 | POST | `/public/chat` | `{text, conversation_id?, token}`; the widget token may instead go in `Authorization: Bearer`. Any Content-Type (the widget sends `text/plain` so browsers skip the CORS preflight, which Catalyst AppSail's gateway drops). Any origin, no cookies. |
-| POST | `/public/chat/{conversation_id}/end` | `{token}` (or the header). Ends the widget chat (it is then summarised) |
+| POST | `/public/chat/{conversation_id}/end` | `{token}` (or the header). Ends the widget chat; the post-call analyst then runs on it |
 | GET | `/public/sarvam/{agent_id}/{widget_token}/orgs/{org}/workspaces/{ws}/apps/{app}/url` | The widget's **Call** button (Sarvam browser SDK `baseUrl`). Token in the path so no custom header (no preflight). Only for this agent, with the public widget on and an enabled Sarvam link; returns Sarvam's `{url, reference_id}`. |
 
 The session response includes `voice: {org_id, workspace_id, app_id}` when the agent can take Sarvam calls (link enabled and `SARVAM_AGENTS_API_KEY` set), else `null`; the widget shows **Call** only then and loads `/sarvam-voice.js` (built by `vite.voice.config.ts`).
@@ -115,7 +129,7 @@ so no WebSocket passes through our host. (The platform's own STT → LLM → TTS
 | POST | `/sarvam/tools/{tool_name}` | Called by Sarvam. `Authorization: Bearer <tool token>`, body = tool arguments as JSON, optional `X-Interaction-Id` (groups a call's tool runs into one conversation). Tenant and agent come from the token. Only the agent's enabled **read-only** tools run; write tools (bookings, leads, transfers) return `ok: false` because the caller's own confirmation can't be checked on this channel yet. 401 for a bad or disabled token. |
 | GET | `/agents/{id}/sarvam/call-config` | `{org_id, workspace_id, app_id, agent_variables?}` for a dashboard test call (link values, else `SARVAM_AGENTS_*_ID` defaults; `agent_variables` only with `SARVAM_AGENTS_SEND_CONTEXT=true`). 404 if the agent can't take calls. |
 | POST | `/agents/{id}/sarvam/check` | Tenant admin. Server-side connection check with Sarvam's Python SDK (`AsyncSamvaadAgent`, headless): connects, streams silence, waits for the greeting, always `stop()`s. Returns `{connected, interaction_id, agent_spoke, agent_audio_ms, first_agent_text, error, seconds}`. 409 if a check for this agent is already running. Uses a few seconds of Sarvam call time. |
-| POST | `/agents/{id}/sarvam/calls` | `{interaction_id}` after a dashboard test call: fetches Sarvam's transcript (Analytics API `GET /analytics/v1/{org}/{ws}/{app}/transcripts/{interaction_id}`, key server-side) and stores it under Calls (channel `sarvam_voice`, same conversation as that call's tool runs). `pending: true` while Sarvam hasn't finished it (nothing stored; retry). Idempotent. |
+| POST | `/agents/{id}/sarvam/calls` | `{interaction_id}` after a dashboard test call: fetches Sarvam's transcript (Analytics API `GET /analytics/v1/{org}/{ws}/{app}/transcripts/{interaction_id}`, key server-side) and stores it under Calls (channel `sarvam_voice`, same conversation as that call's tool runs). `pending: true` while Sarvam hasn't finished it (nothing stored; retry). Idempotent. Once stored, the post-call analyst runs and `analysis` in the response gives its `status`. |
 | POST | `/public/sarvam/calls` | Same for the website widget: `{token, interaction_id}`, any Content-Type. Returns only `{ok, pending}`; the transcript goes to the business's dashboard. |
 | POST | `/conversations/{id}/sarvam-transcript` | Re-fetch a Sarvam call's transcript (the call record keeps the interaction id in `call_sessions.external_ref`). |
 | GET | `/sarvam/runtime/{agent_id}/orgs/{org}/workspaces/{ws}/apps/{app}/url` | For the Sarvam browser SDK as `baseUrl` (`/api/v1/sarvam/runtime/{agent_id}/`, login in `customHeaders`). Ids must match the link. Adds `X-API-Key: SARVAM_AGENTS_API_KEY` server-side and returns Sarvam's `{url, reference_id}`. 503 if the key isn't set, 402 if Sarvam is out of credits. |

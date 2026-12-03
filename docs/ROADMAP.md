@@ -10,7 +10,11 @@ Legend: ✅ done · 🟡 partial · ⬜ pending
 - ✅ Multi-tenancy: tenant-scoped API + tools + retrieval, `X-Tenant-ID` for platform admins, isolation tests
 - ✅ Fernet-encrypted integration credentials; PostgreSQL / MySQL / REST connection tests
 - ✅ React + TS + Vite + Tailwind dashboard
-- 🟡 PostgreSQL + Redis via Docker Compose — config written, **not yet run** (Docker Desktop was not running). Local dev verified on SQLite + in-memory state.
+- 🟡 PostgreSQL + Redis via Docker Compose. Done so far:
+  - The backend image builds, with and without `SENTIMENT=true`.
+  - All migrations run on PostgreSQL in compose (upgrade, model check, downgrade).
+
+  ⬜ The full `docker compose up` stack (nginx + frontend + Redis) hasn't been run end to end. Local dev is verified on SQLite with in-memory state.
 
 ## Voice on hosted Sarvam Voice Agents 🟡 (2026-11-20)
 - ✅ Own STT → LLM → TTS voice pipeline removed (WebSocket, streaming STT/TTS, voice profiles, Voice page, avatars). Migration `0003` drops `voice_profiles` and `agents.voice_profile_id`.
@@ -55,14 +59,16 @@ Legend: ✅ done · 🟡 partial · ⬜ pending
 - ✅ Team management (add people, roles, deactivate with immediate lock-out, admin password reset), change password
 - ✅ Follow-ups: lead and escalation workflow (status, assignee, notes, filters, search, CSV export)
 - ✅ Agent test chat over HTTP (no microphone or WebSockets needed), config version history with restore, opening-hours editor
-- ✅ Calls: filters (status, channel, dates), transcript search, CSV export, load more
-- ✅ Analytics: busiest hours and days in the business timezone, lead pipeline, outcomes
+- ✅ Calls:
+  - filters (status, channel, sentiment, dates), transcript search, CSV export with sentiment and outcome, load more;
+  - an AI analysis card per call, with a Re-run button.
+- ✅ Analytics: busiest hours and days in the business timezone, lead pipeline, outcomes. A caller sentiment panel links to the filtered Calls list.
 - ✅ Website chat widget (`widget.js`, HTTP only, Shadow DOM) with embed snippet and preview page
 - ✅ Email alerts to business admins on new leads and handoffs (any SMTP provider; off until configured)
-- ⬜ CRUD forms for properties/doctors in UI (API exists), CSAT capture, recordings (consent-aware)
+- ⬜ CRUD forms for properties/doctors in UI (API exists), CSAT capture (the dashboard's CSAT tile is still empty; AI sentiment is shown separately), recordings (consent-aware)
 
 ## Phase 6 — Production ⬜
-- ✅ Backend test suite (43 tests), Dockerfiles, compose, nginx WS proxy
+- ✅ Backend test suite: 121 tests on 2026-12-03, three of them on the real IndicBERT model. Also Dockerfiles, compose and the nginx proxy. ⬜ Remove the leftover `/api/v1/voice/ws` location from `nginx.conf`: the voice WebSocket no longer exists.
 - ✅ Codebase review: 10 findings fixed (emergency regex, PII on phone match, WS tickets, rollback safety, rate limiter, agent update checks, retrieval cache). See [REVIEW_FIXES.md](REVIEW_FIXES.md)
 - ⬜ Run on PostgreSQL in CI, frontend tests, load test of concurrent voice sessions
 - ⬜ Redis-backed rate limiting, secrets manager, data-retention job, monitoring/metrics (Prometheus/OTel), deployment guide

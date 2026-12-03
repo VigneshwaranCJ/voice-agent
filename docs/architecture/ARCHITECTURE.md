@@ -1,48 +1,53 @@
 # Architecture — Multi-Industry AI Customer Care Voice Platform
 
-Status: Phase 1 (foundation) implemented. **Voice changed (2026-11-20):** the platform's own STT → LLM → TTS pipeline
-(browser WebSocket, `VoiceSession`, Sarvam streaming STT/TTS, voice profiles, the Voice page and avatars) was removed.
-Voice calls now run only on hosted **Sarvam Voice Agents**, which call our tools over HTTPS
-(`app/api/sarvam_agents.py`, see `docs/api/API.md`). The engine (guardrails → context → LLM ⇄ tools) remains for text
-chat and the website widget. Sections below that describe the voice WebSocket and streaming are historical.
-See `docs/ROADMAP.md`.
+**Status:**
+- **Foundation, industry modules, dashboard, voice and post-call analysis are implemented.** See [ROADMAP.md](../ROADMAP.md).
+- **Voice changed on 2026-11-20.** The platform's own STT → LLM → TTS pipeline was removed: the browser WebSocket, `VoiceSession`, Sarvam streaming STT/TTS, voice profiles, the Voice page and avatars. Voice calls now run only on hosted **Sarvam Voice Agents**, which call this platform's tools over HTTPS; see [SARVAM_VOICE.md](../deploy/SARVAM_VOICE.md).
+- **The platform's own engine** (guardrails → context → LLM ⇄ tools) runs text chat and the website widget.
 
-## Decisions (confirmed for MVP)
+## Decisions
 
 | Decision | Choice | Why |
 |---|---|---|
-| Voice infrastructure | Custom platform on Sarvam REST/WebSocket APIs (no managed Voice Agents) | Full control over tenant data, tools, workflows |
-| Real-time transport | Browser ⇄ FastAPI WebSocket ⇄ Sarvam streaming WebSockets | No extra media server needed for the web channel. LiveKit/Twilio adapters plug into the same `VoiceSession` later |
-| Channels | Website voice first; phone (Twilio/Exotel media streams) is Phase 2b | Phone reuses the same session bridge with an 8 kHz μ-law transport |
-| Languages | Tamil (`ta-IN`) + English (`en-IN`) default; any Sarvam language configurable per agent | STT runs with `language_code=auto`; reply language follows the caller |
-| LLM | Sarvam `sarvam-105b-conversations` (chat completions, function calling) behind an `LLMProvider` interface | Swappable provider |
-| DB | PostgreSQL (prod, via Docker) — SQLite accepted for local dev/tests | Same SQLAlchemy models, portable types |
-| Retrieval | Keyword (BM25) retrieval over tenant-scoped chunks now; pgvector embeddings in Phase 3 | Needs an embedding-provider decision |
-| Session state | Redis when `REDIS_URL` set, in-process store otherwise | |
+| Voice | Hosted Sarvam Voice Agents; browser ⇄ Sarvam audio via Sarvam's Web SDK | Sarvam handles speech, barge-in and playback. Every request to this platform is short HTTPS, which works on hosts without WebSockets (Catalyst AppSail). |
+| Voice tools | Sarvam calls `POST /sarvam/tools/{tool}` with a per-agent hashed token | Tenant and agent come from the token. Only read-only tools run until the caller's own "yes" can be verified on voice. |
+| Text channels | Dashboard test chat and website widget on the platform's engine | Full control: guardrails, tool confirmation gate, tenant context |
+| Channels | Browser voice (dashboard + widget) and text now; phone later | |
+| Languages | Tamil (`ta-IN`) + English (`en-IN`) by default; any Sarvam language per agent | The reply language follows the caller (script detection for typed text) |
+| LLM | Sarvam `sarvam-105b-conversations` (chat completions, function calling) behind a swappable provider (`app/llm/`) | |
+| Post-call analysis | An analyst agent on the same LLM; optional local IndicBERT (ONNX) for sentiment | Structured findings with fact checks; sentiment can stay on the server |
+| DB | PostgreSQL in production (Docker, Supabase); SQLite for local dev, tests and single-process hosts | Same SQLAlchemy models, portable types |
+| Retrieval | Keyword (BM25) over tenant-scoped chunks; pgvector embeddings later | Needs an embedding-provider decision |
+| Session state | Redis when `REDIS_URL` is set, in-process otherwise | |
 
-## Sarvam APIs used (verified against docs.sarvam.ai on 2026-11-17)
+## Sarvam APIs used
 
-| Purpose | Endpoint | Model |
+| Purpose | Endpoint | Auth |
 |---|---|---|
-| Streaming STT | `wss://api.sarvam.ai/speech-to-text-realtime/ws` (VAD endpointing, partial + final transcripts, language detection) | `saaras:v4` |
-| Batch/short STT (text fallback, uploads) | `POST /speech-to-text` | `saaras:v4` |
-| Streaming TTS | `wss://api.sarvam.ai/text-to-speech/ws` (config → text → flush, MP3 chunks) | `bulbul:v4-flash` (the API id for "Bulbul v4") |
-| REST TTS (previews) | `POST /text-to-speech` | `bulbul:v4-flash` |
-| LLM | `POST /v1/chat/completions` with `tools` | `sarvam-105b-conversations` |
-
-Auth header: `api-subscription-key`. Default voices: `aparna_en_companion` (en-IN, Sarvam's top pick for empathetic customer care) and `gokul_ta_narration` (ta-IN — Sarvam publishes no Tamil "customer" persona; audition and change per business). Bulbul v4 voices are persona ids `<name>_<lang>_<style>`, configured per voice profile and per language.
+| LLM (text chat, widget, post-call analyst) | `POST https://api.sarvam.ai/v1/chat/completions` with `tools` | `SARVAM_API_KEY` (`api-subscription-key`) |
+| Voice call signed URL | `GET {SARVAM_AGENTS_BASE_URL}orgs/{org}/workspaces/{ws}/apps/{app}/url` (via our session route) | `SARVAM_AGENTS_API_KEY` (`X-API-Key`) |
+| Call transcripts | `GET {SARVAM_AGENTS_ANALYTICS_URL}/{org}/{ws}/{app}/transcripts/{interaction_id}` | `SARVAM_AGENTS_API_KEY` |
+| Connection check | Sarvam Python SDK `AsyncSamvaadAgent` (headless ~10 s call) | `SARVAM_AGENTS_API_KEY` |
+| Tool calls (inbound) | Sarvam → `POST /api/v1/sarvam/tools/{tool}` | Per-agent tool token (Bearer) |
 
 ## Component view
 
 ```
-Browser (React)  ──WS /api/v1/voice/ws──▶  VoiceSession (app/voice/session.py)
-  mic 16kHz PCM16 ─────────────────────▶     ├─ SarvamRealtimeSTT  ──▶ Sarvam STT WS
-  MP3 chunks (MediaSource) ◀────────────     ├─ AgentEngine (app/orchestration/engine.py)
-  events: transcript / interrupt / state     │     ├─ ContextManager (business + customer + conversation)
-                                             │     ├─ LLMProvider (Sarvam chat, tool calling)
-                                             │     ├─ ToolRegistry (tenant-scoped, validated, timed out, audited)
-                                             │     └─ Guardrails (emergency, human request, distress)
-                                             └─ SarvamStreamingTTS ──▶ Sarvam TTS WS
+Dashboard / website widget (React)
+  │  text: POST /agents/{id}/chat, /public/chat ──▶ AgentEngine (app/orchestration/engine.py)
+  │                                                   ├─ Guardrails (emergency, human request, distress)
+  │                                                   ├─ ContextManager (business + customer + conversation)
+  │                                                   ├─ LLM provider (Sarvam chat, tool calling)
+  │                                                   └─ ToolRegistry (tenant-scoped, validated, timed out, audited)
+  │
+  │  voice: GET signed URL via /sarvam/runtime/... ──▶ (adds X-API-Key) ──▶ Sarvam app-runtime
+  └──── audio WebSocket, browser ⇄ Sarvam directly ────────────────────────▶ Sarvam Voice Agent
+                                                                                 │ POST /sarvam/tools/{tool}
+                                                        ToolRegistry (read-only) ◀┘
+  conversation ends (text) / transcript saved (voice: Sarvam Analytics API)
+                                                     └─▶ Post-call analyst (app/analysis/agent.py)
+                                                           ├─ LLM: summary, outcome, quotes, follow-ups
+                                                           └─ optional IndicBERT ONNX: sentiment (app/analysis/sentiment.py)
 ```
 
 ### Shared engine vs. industry modules
@@ -84,28 +89,46 @@ It never raises for model trouble. The row's `status` (`done`, `failed`, `not_co
 - Knowledge retrieval is tenant + agent scoped.
 - Tests in `backend/tests/test_tenant_isolation.py` assert cross-tenant access is refused.
 
-### Voice session lifecycle
+### Conversation lifecycle
 
-1. Browser opens WS with `agent_id` (public demo token or user JWT).
-2. Server resolves tenant + agent, creates `call_session` + `conversation`, sends greeting (TTS).
-3. Mic audio is forwarded to Sarvam STT; `vad.speech_start` while the agent is speaking ⇒ **barge-in**: TTS task cancelled, `interrupt` event sent so the browser stops playback.
-4. `transcript.final` ⇒ AgentEngine turn (guardrails → context → LLM ⇄ tools loop, max 4 rounds, 20 s budget) ⇒ reply text ⇒ streaming TTS in the detected language.
-5. Escalation (human request, emergency, distress, policy) ⇒ `escalation_records` row with summary, `handoff` event to the client.
-6. On close: transcript persisted, summary generated, `call_events` + `analytics_events` written.
+**Text** (dashboard test chat, website widget):
+1. `start_conversation` creates the `conversation` and the in-memory or Redis state, and records the greeting.
+2. Each turn runs through the AgentEngine:
+   1. Guardrails first. Emergency and human-request patterns escalate without calling the LLM.
+   2. Context.
+   3. The LLM ⇄ tools loop: up to `MAX_TOOL_ROUNDS` (4) rounds, `LLM_TIMEOUT_SECONDS` (20 s) per LLM call.
+   4. The reply.
+3. Escalations (human request, emergency, distress, repeated failure) write an `escalation_records` row with a summary.
+4. `end_conversation` sets the status (`completed`, `escalated` or `abandoned`), then runs the post-call analyst.
 
-Failure handling: STT/TTS disconnects are reported to the client and retried once; tool failures/timeouts are returned to the LLM as structured errors so it apologises instead of inventing; LLM failure ⇒ polite fallback line + offer of human handoff.
+**Voice** (Sarvam Voice Agents):
+1. The browser asks the session route for a signed URL. The route adds `SARVAM_AGENTS_API_KEY` server-side.
+2. The browser then talks to Sarvam directly.
+3. During the call, Sarvam calls the tool webhook. Runs with the same `X-Interaction-Id` are grouped into one `conversation` + `call_session` (`call_sessions.external_ref`).
+4. After the call, `save_transcript` fetches the transcript from Sarvam's Analytics API, stores it under Calls, then runs the post-call analyst. If Sarvam hasn't finished the transcript, nothing is stored and the caller retries.
+
+**Failure handling:**
+- **Tool failures and timeouts** go back to the LLM as structured errors, so it apologises instead of inventing.
+- **LLM failure** gives a polite fallback line. A second failure in a row escalates.
+- **Sarvam errors** are mapped to clear messages; 401, 402 and 403 are never retried.
+- **The analyst** records failures in its row and never fails the call.
 
 ### Security
 
 - Passwords: PBKDF2-SHA256 (600k iterations). JWT HS256 with `JWT_SECRET`.
 - Credentials for business DB connections are Fernet-encrypted (`ENCRYPTION_KEY`) and never returned by the API.
 - Per-IP rate limiting middleware; request validation via Pydantic; audit log for admin writes and tool executions.
-- Bookings/cancellations require explicit caller confirmation (`requires_confirmation` tools).
+- Bookings/cancellations require explicit caller confirmation (`requires_confirmation` tools). The Sarvam voice channel refuses write tools for now.
+- Sarvam tool tokens are stored as SHA-256 hashes only. Login JWTs never go in a URL.
 - Call recording is off by default and requires per-agent consent setting (Phase 5).
+
+See [SECURITY.md](../security/SECURITY.md).
 
 ## Data model
 
-Core tables: `tenants, users, roles, business_profiles, agents, agent_configurations, voice_profiles, supported_languages, database_connections, knowledge_documents, knowledge_chunks, customers, conversations, conversation_messages, conversation_analyses, call_sessions, call_events, tool_definitions, tool_executions, appointments, leads, escalation_records, analytics_events, audit_logs`.
+Core tables: `tenants, users, roles, business_profiles, agents, agent_configurations, sarvam_agent_links, supported_languages, database_connections, tool_definitions, knowledge_documents, knowledge_chunks, customers, conversations, conversation_messages, conversation_analyses, call_sessions, tool_executions, appointments, leads, escalation_records, analytics_events, audit_logs`.
+
+Removed with the in-house voice pipeline: `voice_profiles` (migration 0003) and `call_events` (0005). `conversation_analyses` was added in 0006, and its `sentiment_source` column in 0007.
 
 Industry tables: `properties, sales_executives` (real estate), `departments, doctors, doctor_slots` (healthcare). Site visits and doctor bookings both go to the shared `appointments` table.
 

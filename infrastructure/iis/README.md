@@ -1,7 +1,9 @@
 # Windows IIS hosting (e.g. SmarterASP.NET)
 
 One IIS site runs everything: IIS's **HttpPlatformHandler** starts a bundled Python 3.12. It serves the API,
-the WebSocket voice calls and the built dashboard from one process. The database is SQLite in `App_Data`.
+the website widget and the built dashboard from one process. The database is SQLite in `App_Data`. Voice calls run
+on hosted Sarvam Voice Agents: the browser talks to Sarvam directly, and this site serves only short HTTPS requests
+(see [SARVAM_VOICE.md](../../docs/deploy/SARVAM_VOICE.md)).
 
 Use this only on hosts that can't run Docker. It is a single-process setup: one app process, an SQLite file,
 and in-memory call state. For anything larger, use `docker-compose.prod.yml`.
@@ -11,9 +13,13 @@ and in-memory call state. For anything larger, use `docker-compose.prod.yml`.
 The host must confirm all of these:
 
 - HttpPlatformHandler is allowed, and `web.config` may start `python\python.exe`.
-- The IIS WebSocket module is enabled.
 - The app folder is writable (for `App_Data`).
-- Outbound HTTPS/WSS to `api.sarvam.ai` is allowed.
+- Outbound HTTPS to `api.sarvam.ai` is allowed, for text chat and post-call analysis.
+- For voice, outbound HTTPS/WSS to `apps.sarvam.ai` is also allowed (signed call URLs, transcripts, connection check).
+
+The IIS WebSocket module is no longer needed: no voice WebSocket goes through this site.
+
+Leave `SENTIMENT_PROVIDER` unset (`llm`). The bundle doesn't include the optional IndicBERT model or onnxruntime.
 
 ## Build
 
