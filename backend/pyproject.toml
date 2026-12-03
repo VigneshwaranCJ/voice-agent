@@ -25,6 +25,16 @@ dependencies = [
     "sarvam-conv-ai-sdk>=1.1,<2",
 ]
 
+[project.optional-dependencies]
+# Local sentiment model (ai4bharat/IndicBERTv2-alpha-SentimentClassification), run as ONNX on CPU. No PyTorch at
+# run time: `scripts/export_sentiment_onnx.py` converts the model once. Install with `uv sync --extra sentiment` and
+# set SENTIMENT_PROVIDER=indicbert. See docs/setup/SENTIMENT.md.
+sentiment = [
+    "onnxruntime>=1.20",
+    "tokenizers>=0.20",
+    "numpy>=1.26",
+]
+
 [dependency-groups]
 dev = [
     "pytest>=8.3",

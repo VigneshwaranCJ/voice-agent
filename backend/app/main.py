@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, FastAPI
@@ -37,7 +38,12 @@ async def lifespan(_: FastAPI):
                 log.info("demo_data_seeded")
     if not settings.sarvam_configured:
         log.warning("sarvam_not_configured", hint="Set SARVAM_API_KEY in .env to enable voice and AI replies")
+    # Optional local sentiment model: load it in the background so startup isn't held up and the first call is fast.
+    from app.analysis.sentiment import warm_up
+
+    warm_task = asyncio.create_task(warm_up())
     yield
+    warm_task.cancel()
     from app.sarvam.client import get_sarvam
 
     await get_sarvam().aclose()

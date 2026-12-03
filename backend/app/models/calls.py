@@ -46,6 +46,8 @@ class ConversationAnalysis(IdMixin, TenantMixin, TimestampMixin, Base):
     sentiment: Mapped[str | None] = mapped_column(String(20), index=True)  # positive | neutral | negative | mixed
     sentiment_score: Mapped[float | None] = mapped_column(Float)  # -1 (very negative) .. 1 (very positive)
     sentiment_trend: Mapped[str | None] = mapped_column(String(20))  # improving | steady | worsening
+    # Who judged the sentiment: the LLM's model name, or the local classifier (IndicBERT).
+    sentiment_source: Mapped[str | None] = mapped_column(String(80))
     emotions: Mapped[list] = mapped_column(JSON, default=list)
     outcome: Mapped[str | None] = mapped_column(String(30))
     resolved: Mapped[bool | None] = mapped_column(Boolean)

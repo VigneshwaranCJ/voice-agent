@@ -188,3 +188,49 @@ async def test_analysis_tenant_isolation(db, llm, client):
     assert client.get("/api/v1/analytics/overview", headers=h).json()["sentiment"]["analysed"] == 0
     # The analyst itself only reads a conversation through its own tenant.
     assert await analyse_conversation(db, other.tenant_id, state.conversation_id, llm=llm) is None
+
+
+# ---- voice calls and roles ----------------------------------------------------------------------------------------
+
+from tests.test_sarvam_agents import _setup, sarvam_analytics  # noqa: E402,F401  (fixture used below)
+from tests.test_team_and_followups import NEW_PW, _add_user  # noqa: E402
+
+
+async def test_saved_voice_transcript_is_analysed(client, db, llm, sarvam_analytics):  # noqa: F811
+    from app.analysis.sentiment import CallSentiment, set_sentiment_model
+
+    class Fake:
+        seen = None
+
+        async def analyse(self, texts):
+            Fake.seen = texts
+            return CallSentiment("neutral", 0.0, "steady", [0.1])
+
+    set_sentiment_model(Fake())
+    try:
+        llm.queue(submit(sentiment="neutral", sentiment_score=0.0, key_quotes=["Do you have 2BHK flats"]))
+        sunrise = await agent_for(db, "sunrise-realty")
+        h, _ = _setup(client, sunrise.id, "admin@sunrise.local")
+        sarvam_analytics["ready"] = True
+        r = client.post(f"/api/v1/agents/{sunrise.id}/sarvam/calls", json={"interaction_id": "20261120/abc123"}, headers=h)
+        assert r.status_code == 200 and r.json()["analysis"] == "done"
+        a = client.get(f"/api/v1/conversations/{r.json()['conversation_id']}", headers=h).json()["analysis"]
+    finally:
+        set_sentiment_model(None)
+    assert Fake.seen == ["Do you have 2BHK flats in Coimbatore?"]  # only the caller's line, not the agent's
+    assert a["status"] == "done" and a["sentiment_source"] == "IndicBERTv2-alpha-SentimentClassification"
+    assert a["key_quotes"] == ["Do you have 2BHK flats"]
+    assert "CALLER: Do you have 2BHK flats" in llm.calls[-1][1]["content"]
+
+
+async def test_staff_role_can_view_and_rerun_analysis(client, db, llm):
+    llm.queue(submit())
+    state = await _ended_chat(db, llm)
+    admin = login(client, "admin@sunrise.local")
+    staff = _add_user(client, admin, role="tenant_agent")
+    assert staff.status_code in (200, 201), staff.text
+    h = login(client, staff.json()["email"], NEW_PW)
+    assert client.get(f"/api/v1/conversations/{state.conversation_id}", headers=h).json()["analysis"]["status"] == "done"
+    llm.queue(submit(sentiment="neutral", sentiment_score=0.0))
+    r = client.post(f"/api/v1/conversations/{state.conversation_id}/analysis", headers=h)
+    assert r.status_code == 200 and r.json()["sentiment"] == "neutral"

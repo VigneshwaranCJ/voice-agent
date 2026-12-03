@@ -1,0 +1,12 @@
+# Keep build contexts small and free of secrets.
+.git
+.env
+.env.*
+**/.venv
+**/node_modules
+**/__pycache__
+**/*.db
+**/*.db-journal
+frontend/dist
+# The sentiment model is exported inside the image when SENTIMENT=true (see backend.Dockerfile).
+backend/models

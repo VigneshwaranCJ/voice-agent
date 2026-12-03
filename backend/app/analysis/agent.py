@@ -14,6 +14,10 @@ The agent loop, in order:
 5. **Act**: save the analysis, fill the conversation's summary (and ``resolved`` when nothing else set it), and open a
    follow-up for the team when a person needs to call back and none is open yet.
 
+Sentiment can come from a dedicated local classifier instead of the LLM: with ``SENTIMENT_PROVIDER=indicbert``,
+IndicBERT (``app/analysis/sentiment.py``) scores the caller's messages and its label, score and trend replace the
+LLM's. If it can't run, the LLM's judgement is kept and a note says why.
+
 Industry-agnostic: it only reads tool names and their registry flags, never industry tables.
 """
 
@@ -26,6 +30,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.analysis.sentiment import CallSentiment, SentimentUnavailable, get_sentiment_model
 from app.core.config import get_settings
 from app.core.logging import log
 from app.llm.base import LLMResponse
@@ -294,12 +299,34 @@ async def _row(db: AsyncSession, tenant_id: str, ev: Evidence) -> ConversationAn
         row = ConversationAnalysis(tenant_id=tenant_id, conversation_id=ev.conv.id, agent_id=ev.conv.agent_id)
         db.add(row)
     # A re-run starts clean: nothing from the previous run survives except the follow-up it opened.
-    for name in ("sentiment", "sentiment_score", "sentiment_trend", "outcome", "resolved", "summary", "model", "error"):
+    for name in ("sentiment", "sentiment_score", "sentiment_trend", "sentiment_source", "outcome", "resolved", "summary",
+                 "model", "error"):
         setattr(row, name, None)
     for name in ("emotions", "topics", "key_quotes", "follow_ups", "agent_issues", "checks"):
         setattr(row, name, [])
     row.needs_human, row.attempts = False, 0
     return row
+
+
+async def _local_sentiment(ev: Evidence) -> tuple[CallSentiment | None, str | None]:
+    """IndicBERT's reading of the caller's messages when SENTIMENT_PROVIDER=indicbert, else (None, None).
+    Never raises: (None, reason) when the model can't run, so the LLM's judgement is used instead."""
+    model = get_sentiment_model()
+    if not model or not ev.caller_lines:
+        return None, None
+    try:
+        return await model.analyse(ev.caller_lines), None
+    except SentimentUnavailable as e:
+        problem = str(e)
+    except Exception as e:  # an optional model must never fail the analysis
+        problem = f"{type(e).__name__}: {e}"[:300]
+    log.warning("local_sentiment_failed", conversation=ev.conv.id, error=problem)
+    return None, problem
+
+
+def _apply_local(row: ConversationAnalysis, local: CallSentiment) -> None:
+    row.sentiment, row.sentiment_score, row.sentiment_trend = local.label, local.score, local.trend
+    row.sentiment_source = local.model
 
 
 async def analyse_conversation(db: AsyncSession, tenant_id: str, conversation_id: str, llm=None) -> ConversationAnalysis | None:
@@ -311,6 +338,10 @@ async def analyse_conversation(db: AsyncSession, tenant_id: str, conversation_id
     row = await _row(db, tenant_id, ev)
     llm = llm or get_llm()
     alert: dict | None = None  # sent after the commit, so an email never describes a follow-up that wasn't saved
+    # Local sentiment first (cheap, no network). Kept even if the LLM step below fails.
+    local, local_problem = await _local_sentiment(ev)
+    if local:
+        _apply_local(row, local)
     if not ev.caller_lines:
         row.status, row.outcome, row.error = "skipped", "abandoned", "The caller said nothing, so there is nothing to analyse."
     elif not _llm_ready(llm):
@@ -326,10 +357,19 @@ async def analyse_conversation(db: AsyncSession, tenant_id: str, conversation_id
             row.status, row.error = "failed", problem
             log.warning("analysis_failed", conversation=conversation_id, error=problem)
         else:
-            row.checks = _verify(analysis, ev)
             row.status, row.model = "done", get_settings().sarvam_llm_model if isinstance(llm, SarvamLLM) else type(llm).__name__
+            notes: list[str] = []
+            if local:  # IndicBERT owns sentiment; the LLM's view is kept as a note when it disagrees
+                if analysis.sentiment != local.label:
+                    notes.append(f"IndicBERT rated the caller {local.label}; the LLM had said {analysis.sentiment}.")
+                analysis.sentiment, analysis.sentiment_score = local.label, local.score
+                analysis.sentiment_trend = local.trend
+            elif local_problem:
+                notes.append(f"IndicBERT couldn't run, so sentiment is the LLM's: {local_problem}")
+            row.checks = _verify(analysis, ev) + notes
             row.sentiment, row.sentiment_score = analysis.sentiment, round(analysis.sentiment_score, 3)
             row.sentiment_trend, row.emotions = analysis.sentiment_trend, analysis.emotions
+            row.sentiment_source = local.model if local else row.model
             row.outcome, row.resolved, row.summary = analysis.outcome, analysis.resolved, analysis.summary
             row.topics, row.key_quotes, row.agent_issues = analysis.topics, analysis.key_quotes, analysis.agent_issues
             row.follow_ups = [f.model_dump() for f in analysis.follow_ups]
@@ -355,7 +395,8 @@ def analysis_out(row: ConversationAnalysis | None) -> dict | None:
     if not row:
         return None
     return {"status": row.status, "sentiment": row.sentiment, "sentiment_score": row.sentiment_score,
-            "sentiment_trend": row.sentiment_trend, "emotions": row.emotions, "outcome": row.outcome,
+            "sentiment_trend": row.sentiment_trend, "sentiment_source": row.sentiment_source,
+            "emotions": row.emotions, "outcome": row.outcome,
             "resolved": row.resolved, "summary": row.summary, "topics": row.topics, "key_quotes": row.key_quotes,
             "follow_ups": row.follow_ups, "needs_human": row.needs_human, "agent_issues": row.agent_issues,
             "checks": row.checks, "escalation_id": row.escalation_id, "attempts": row.attempts, "model": row.model,
