@@ -78,7 +78,7 @@ Legend: ✅ done · 🟡 partial · ⬜ pending
 - ⬜ CRUD forms for properties/doctors in UI (API exists), recordings (consent-aware)
 
 ## Phase 6 — Production ⬜
-- ✅ Backend test suite: 135 tests on 2026-12-03, three of them on the real IndicBERT model. Also Dockerfiles, compose and the nginx proxy (the leftover `/api/v1/voice/ws` location is removed).
+- ✅ Backend test suite: 139 tests on 2026-12-03, three of them on the real IndicBERT model. Also Dockerfiles, compose and the nginx proxy (the leftover `/api/v1/voice/ws` location is removed).
 - ✅ Codebase review: 10 findings fixed (emergency regex, PII on phone match, WS tickets, rollback safety, rate limiter, agent update checks, retrieval cache). See [REVIEW_FIXES.md](REVIEW_FIXES.md)
 - ⬜ Run on PostgreSQL in CI, frontend tests, load test of concurrent voice sessions
 - ⬜ Redis-backed rate limiting, secrets manager, data-retention job, monitoring/metrics (Prometheus/OTel), deployment guide

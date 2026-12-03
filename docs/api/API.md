@@ -85,7 +85,7 @@ Scope comes from the principal: the selected business's users, or platform admin
 ## Calls & analytics
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/conversations` | Filters: `status`, `channel`, `language`, `agent_id`, `date_from`, `date_to`, `q` (searches summaries and transcripts), `sentiment` (`positive`, `neutral`, `negative`, `mixed`); `limit` ≤ 500, `offset`. Analysed rows include `sentiment`, `sentiment_score`, `outcome`, `needs_human`. Every row has `total_tokens` (`null` when no token counts were reported) |
+| GET | `/conversations` | Filters: `status`, `channel`, `language`, `agent_id`, `date_from`, `date_to`, `q` (searches summaries and transcripts), `sentiment` (`positive`, `neutral`, `negative`, `mixed`); `limit` ≤ 500, `offset`. Analysed rows include `sentiment`, `sentiment_score`, `outcome`, `needs_human`. Every row has `total_tokens` (`null` when no token counts were reported) and `satisfaction` (the caller's 1–5 rating, `null` until rated) |
 | GET | `/conversations/{id}` | Transcript, tool history, escalations, `analysis` (the post-call analyst's findings, or `null`) and `usage` ([token usage](#token-usage)) |
 | POST | `/conversations/{id}/analysis` | Runs the post-call analyst again on an ended conversation (409 while active). Any role in the business, staff included. Returns the analysis; `status` is `done`, `failed`, `not_configured` or `skipped`. Never opens a second follow-up for the same conversation |
 | GET | `/escalations`, `/leads`, `/appointments` | Leads and escalations include `assigned_to` and `notes`. Follow-ups the analyst opened have reason `follow_up` and `context.source = "post_call_analysis"` |

@@ -18,6 +18,7 @@ Multi-tenant AI customer-care voice platform on Sarvam AI. FastAPI backend (`bac
 - **No PII without verification.** A phone number identifies; it doesn't verify. Never return stored customer data to the model on a phone match alone.
 - **Voice runs only on hosted Sarvam Voice Agents.** Their tool calls authenticate with a per-agent tool token (hashed); tenant and agent come from it. Never put a login JWT in a URL.
 - Emergency and other guard regexes must be word-bounded for Latin script.
+- **Customer satisfaction** comes only from the caller's own 1–5 rating (`conversations.satisfaction`). Never fill it in from sentiment or the model. Public rating routes take tenant and agent from the widget token.
 - **The post-call analyst** (`app/analysis/`) is best-effort and must never fail the call. Every outcome is recorded in the row's `status`.
   - LLM output goes through the `submit_analysis` tool and Pydantic validation.
   - Recorded facts override the model in `_verify`.
