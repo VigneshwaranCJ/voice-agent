@@ -33,7 +33,8 @@ cd backend && uv run pytest -q -p no:cacheprovider -W ignore
 | 16 | Website widget | `test_widget.py`: sessions, agent switch, CORS without preflight, credential scope |
 | 17 | Post-call analyst | `test_analysis.py`: retries on invalid output, fact checks, follow-ups (only one per call), skipped and not-configured cases, voice transcripts, staff re-run, API and isolation |
 | 18 | IndicBERT sentiment | `test_sentiment_model.py`: calibration and combining maths, fallback to the LLM, ONNX matching PyTorch, real-model calls in English, Tamil and Hindi |
-| 18b | Token usage per call | `test_usage.py`: Sarvam `usage` parsing; reply and analysis totals returned when a chat ends; unreported counts are never shown as 0; usage survives a tool rollback; guardrail turns use no tokens; failed analysis attempts still count; voice shows analysis only; isolation |
+| 18b | Token usage per call | `test_usage.py`: Sarvam `usage` parsing; reply and analysis totals returned when a chat ends; unreported counts are never shown as 0; usage survives a tool rollback; guardrail turns use no tokens; failed analysis attempts still count; voice shows analysis only; dashboard totals and tokens per day, per tenant; rupee cost from configured prices (unknown, not 0, when unpriced or unreported); blank prices in `.env`; isolation |
+| 18c | Post-call rating | `test_rating.py`: test-chat rating on the call, the list and the dashboard; 1–5 only; tenant isolation; a widget token rates only its own agent's widget chats |
 | 19 | Team, follow-ups, email alerts, analytics | `test_team_and_followups.py`, `test_email_alerts.py`, `test_analytics.py`, `test_change_password.py` |
 | 20 | Production config, IIS hosting, seed settings | `test_production.py`, `test_iis_hosting.py`, `test_seed_settings.py` |
 | — | Review fixes regressions | `test_review_fixes.py` (see [REVIEW_FIXES.md](../REVIEW_FIXES.md)) |

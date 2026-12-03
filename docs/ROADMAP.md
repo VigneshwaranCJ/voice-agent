@@ -67,14 +67,18 @@ Legend: ✅ done · 🟡 partial · ⬜ pending
   - on each call's page, split into replies and analysis;
   - as a Tokens column (and CSV field) in Calls.
 
-  Voice calls show only the analysis tokens: Sarvam doesn't report the voice agent's own usage. ⬜ Token totals on the dashboard, and cost in rupees (needs Sarvam's price per token).
+  - on the dashboard, as an **LLM token usage** panel for the period;
+  - with a cost in rupees when `LLM_PRICE_INPUT_INR_PER_MILLION` and `LLM_PRICE_OUTPUT_INR_PER_MILLION` are set (no prices are assumed).
+
+  Voice calls show only the analysis tokens: Sarvam doesn't report the voice agent's own usage.
 - ✅ Analytics: busiest hours and days in the business timezone, lead pipeline, outcomes. A caller sentiment panel links to the filtered Calls list.
 - ✅ Website chat widget (`widget.js`, HTTP only, Shadow DOM) with embed snippet and preview page
 - ✅ Email alerts to business admins on new leads and handoffs (any SMTP provider; off until configured)
-- ⬜ CRUD forms for properties/doctors in UI (API exists), CSAT capture (the dashboard's CSAT tile is still empty; AI sentiment is shown separately), recordings (consent-aware)
+- ✅ Post-call rating (CSAT, 2026-12-03): callers rate a chat 1–5 in the website widget, and testers rate a test chat when it ends. The dashboard's **Customer satisfaction** tile averages the ratings; each call's page shows its rating. It's never inferred from AI sentiment. ⬜ Voice calls can't be rated yet: Sarvam's hosted agent has no rating step.
+- ⬜ CRUD forms for properties/doctors in UI (API exists), recordings (consent-aware)
 
 ## Phase 6 — Production ⬜
-- ✅ Backend test suite: 121 tests on 2026-12-03, three of them on the real IndicBERT model. Also Dockerfiles, compose and the nginx proxy. ⬜ Remove the leftover `/api/v1/voice/ws` location from `nginx.conf`: the voice WebSocket no longer exists.
+- ✅ Backend test suite: 135 tests on 2026-12-03, three of them on the real IndicBERT model. Also Dockerfiles, compose and the nginx proxy (the leftover `/api/v1/voice/ws` location is removed).
 - ✅ Codebase review: 10 findings fixed (emergency regex, PII on phone match, WS tickets, rollback safety, rate limiter, agent update checks, retrieval cache). See [REVIEW_FIXES.md](REVIEW_FIXES.md)
 - ⬜ Run on PostgreSQL in CI, frontend tests, load test of concurrent voice sessions
 - ⬜ Redis-backed rate limiting, secrets manager, data-retention job, monitoring/metrics (Prometheus/OTel), deployment guide

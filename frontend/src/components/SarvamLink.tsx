@@ -4,7 +4,7 @@ import { api, session } from '../services/api'
 import type { ToolInfo, Usage } from '../types'
 import { startSarvamCall, type CallHandle, type CallStatus } from '../voice/sarvamCall'
 import { useToast } from './Toast'
-import { usageLine } from './TokenUsage'
+import { usageLine } from '../utils/tokens'
 import { ErrorNote } from './ui'
 
 interface Ids { org_id: string; workspace_id: string; app_id: string }

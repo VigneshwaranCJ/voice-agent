@@ -188,6 +188,8 @@ class ConversationOut(ORM):
     needs_human: bool = False
     # Tokens of the LLM requests this platform made for the conversation (replies + analysis), if reported.
     total_tokens: int | None = None
+    # The caller's own post-call rating, 1-5 (None until they rate). Never inferred from sentiment.
+    satisfaction: int | None = None
 
 
 class MessageOut(ORM):
@@ -198,6 +200,11 @@ class MessageOut(ORM):
     interrupted: bool
     meta: dict
     created_at: datetime
+
+
+class RatingIn(BaseModel):
+    """A caller's post-call rating: 1 (poor) to 5 (excellent)."""
+    score: int = Field(ge=1, le=5)
 
 
 class ChatIn(BaseModel):

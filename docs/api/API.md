@@ -53,6 +53,7 @@ Scope comes from the principal: the selected business's users, or platform admin
 | GET | `/agents/{id}/config/history` | Earlier config versions |
 | POST | `/agents/{id}/chat` | Text test console. Body: `{text, conversation_id?, language?}`. Returns 503 if no Sarvam key is set. |
 | POST | `/conversations/{id}/end` | Ends a text-console conversation and runs the post-call analyst (see [Calls & analytics](#calls--analytics)). Returns `{ok, usage}`, where `usage` is the call's [token usage](#token-usage). Ending an already-ended conversation returns `already_ended: true` and the same usage |
+| POST | `/conversations/{id}/rating` | `{score}` 1–5: the caller's post-call rating (e.g. after a test chat). Rating again replaces it. Saved as the conversation's `satisfaction`; audited as `rating` |
 
 ## Knowledge
 | Method | Path | Notes |
@@ -90,7 +91,7 @@ Scope comes from the principal: the selected business's users, or platform admin
 | GET | `/escalations`, `/leads`, `/appointments` | Leads and escalations include `assigned_to` and `notes`. Follow-ups the analyst opened have reason `follow_up` and `context.source = "post_call_analysis"` |
 | PATCH | `/leads/{id}` | `{status?, assigned_to?, notes?}`; `assigned_to: null` unassigns |
 | PATCH | `/escalations/{id}` | `{status?, assigned_to?, notes?}`; assigning an open escalation marks it `assigned` |
-| GET | `/analytics/overview` | KPIs; `daily` and `hours` are in the business's timezone; `leads`, `escalations` by status; `sentiment` (`analysed`, `by_label`, `average_score`, `needs_human`) |
+| GET | `/analytics/overview` | KPIs; `daily` and `hours` are in the business's timezone; `leads`, `escalations` by status; `customer_satisfaction` (average caller rating, 1–5, or `null`) and `satisfaction_ratings` (how many were rated); `sentiment` (`analysed`, `by_label`, `average_score`, `needs_human`); `usage`: [token usage](#token-usage) of the period's conversations, plus `conversations` (how many used the LLM) and `daily` (`[{date, tokens}]`, reported tokens per day in the business's timezone) |
 
 ### The `analysis` object
 | Field | Meaning |
@@ -114,10 +115,12 @@ Tokens of every LLM request this platform made for a conversation: the agent's r
  "reasoning_tokens": 0, "cached_tokens": 0,
  "by_purpose": {"reply": {"requests": 1, "total_tokens": 2079, "...": "same fields"},
                 "analysis": {"requests": 1, "total_tokens": 1295, "...": "same fields"}},
- "models": ["sarvam-105b-conversations"]}
+ "models": ["sarvam-105b-conversations"],
+ "cost_inr": 0.0312, "pricing": {"currency": "INR", "input_per_million": 8.0, "output_per_million": 24.0}}
 ```
 
 - **Missing counts:** a token field is `null`, not `0`, when no request reported it. `unreported` counts the requests that gave no numbers.
+- **Cost:** `cost_inr` (overall and per purpose) is prompt tokens × input price + completion tokens × output price, using `LLM_PRICE_INPUT_INR_PER_MILLION` and `LLM_PRICE_OUTPUT_INR_PER_MILLION`. It is `null`, and `pricing` is `null`, when those aren't both set; it is also `null` when no counts were reported. The prices in the example are placeholders: set yours from your Sarvam plan.
 - **Guardrail turns** (e.g. an emergency) make no LLM request.
 - **Voice calls:** the Sarvam Voice Agent runs its own model inside Sarvam, and **Sarvam doesn't report that usage**. Voice calls show only the analysis.
 
@@ -127,6 +130,7 @@ Tokens of every LLM request this platform made for a conversation: the agent's r
 | POST | `/public/agents/{id}/session` | Returns a 15-min widget token plus the agent's greeting. Only for agents with `public_widget_enabled`. |
 | POST | `/public/chat` | `{text, conversation_id?, token}`; the widget token may instead go in `Authorization: Bearer`. Any Content-Type (the widget sends `text/plain` so browsers skip the CORS preflight, which Catalyst AppSail's gateway drops). Any origin, no cookies. |
 | POST | `/public/chat/{conversation_id}/end` | `{token}` (or the header). Ends the widget chat; the post-call analyst then runs on it |
+| POST | `/public/chat/{conversation_id}/rating` | `{token, score}` (score 1–5). The visitor rates their widget chat. Only a `widget` conversation of the token's own agent; others get 404 |
 | GET | `/public/sarvam/{agent_id}/{widget_token}/orgs/{org}/workspaces/{ws}/apps/{app}/url` | The widget's **Call** button (Sarvam browser SDK `baseUrl`). Token in the path so no custom header (no preflight). Only for this agent, with the public widget on and an enabled Sarvam link; returns Sarvam's `{url, reference_id}`. |
 
 The session response includes `voice: {org_id, workspace_id, app_id}` when the agent can take Sarvam calls (link enabled and `SARVAM_AGENTS_API_KEY` set), else `null`; the widget shows **Call** only then and loads `/sarvam-voice.js` (built by `vite.voice.config.ts`).

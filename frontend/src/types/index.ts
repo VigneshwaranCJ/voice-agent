@@ -49,6 +49,8 @@ export interface Conversation {
   created_at: string; ended_at: string | null
   /** Tokens of this platform's LLM requests for the conversation (replies + analysis), when the provider reported them. */
   total_tokens?: number | null
+  /** The caller's own post-call rating, 1-5 (null until rated). */
+  satisfaction?: number | null
   /** From the post-call analyst, once it has analysed the conversation. */
   sentiment?: Sentiment | null; sentiment_score?: number | null; outcome?: string | null; needs_human?: boolean
 }
@@ -72,9 +74,13 @@ export interface TokenCounts {
   requests: number; unreported: number
   prompt_tokens: number | null; completion_tokens: number | null; total_tokens: number | null
   reasoning_tokens: number | null; cached_tokens: number | null
+  /** Rupees at the configured prices; null when prices aren't set or no counts were reported. */
+  cost_inr: number | null
 }
+/** LLM prices from the backend's LLM_PRICE_* settings, or null when not configured. */
+export interface Pricing { currency: 'INR'; input_per_million: number; output_per_million: number }
 /** A call's token usage: totals, per purpose ("reply" = the agent's answers, "analysis" = post-call analyst). */
-export interface Usage extends TokenCounts { by_purpose: Record<string, TokenCounts>; models: string[] }
+export interface Usage extends TokenCounts { by_purpose: Record<string, TokenCounts>; models: string[]; pricing: Pricing | null }
 
 export const SENTIMENT_TONE: Record<Sentiment, 'green' | 'gray' | 'red' | 'amber'> = {
   positive: 'green', neutral: 'gray', negative: 'red', mixed: 'amber',

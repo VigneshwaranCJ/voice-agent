@@ -154,4 +154,66 @@ async def test_voice_call_reports_only_the_analysis(client, db, llm, sarvam_anal
     assert r["usage"]["total_tokens"] == 470 and list(r["usage"]["by_purpose"]) == ["analysis"]
 
 
+# ---- dashboard totals and rupee cost -------------------------------------------------------------------------------
+
+def _chat(client, agent_id, h, llm, *responses) -> str:
+    llm.queue(*responses)
+    conv = client.post(f"/api/v1/agents/{agent_id}/chat", json={"text": "hi"}, headers=h).json()["conversation_id"]
+    client.post(f"/api/v1/conversations/{conv}/end", headers=h)
+    return conv
+
+
+async def test_dashboard_totals_tokens_per_tenant(client, db, llm):
+    sunrise = await agent_for(db, "sunrise-realty")
+    h, other = login(client, "admin@sunrise.local"), login(client, "admin@carewell.local")
+    before = client.get("/api/v1/analytics/overview", headers=h).json()["usage"]
+    other_before = client.get("/api/v1/analytics/overview", headers=other).json()["usage"]
+    _chat(client, sunrise.id, h, llm, say_u("Hello!", 40, 5), submit_u(60, 10))
+    after = client.get("/api/v1/analytics/overview", headers=h).json()["usage"]
+    assert after["requests"] - before["requests"] == 2
+    assert after["total_tokens"] - (before["total_tokens"] or 0) == 115
+    assert after["conversations"] - before["conversations"] == 1
+    assert sum(d["tokens"] for d in after["daily"]) - sum(d["tokens"] for d in before["daily"]) == 115
+    assert after["by_purpose"]["reply"]["total_tokens"] - ((before["by_purpose"].get("reply") or {}).get("total_tokens") or 0) == 45
+    # No prices configured: no cost, never a made-up 0.
+    assert after["pricing"] is None and after["cost_inr"] is None
+    # Another business's dashboard doesn't see these tokens.
+    assert client.get("/api/v1/analytics/overview", headers=other).json()["usage"] == other_before
+
+
+async def test_cost_in_rupees_uses_the_configured_prices(client, db, llm, monkeypatch):
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "llm_price_input_inr_per_million", 100.0)
+    monkeypatch.setattr(get_settings(), "llm_price_output_inr_per_million", 300.0)
+    sunrise = await agent_for(db, "sunrise-realty")
+    h = login(client, "admin@sunrise.local")
+    conv = _chat(client, sunrise.id, h, llm, say_u("Hello!", 400, 50), submit_u(350, 45))
+    u = client.get(f"/api/v1/conversations/{conv}", headers=h).json()["usage"]
+    assert u["pricing"] == {"currency": "INR", "input_per_million": 100.0, "output_per_million": 300.0}
+    assert u["cost_inr"] == round((750 * 100 + 95 * 300) / 1_000_000, 4)
+    assert u["by_purpose"]["reply"]["cost_inr"] == round((400 * 100 + 50 * 300) / 1_000_000, 4)
+    assert client.get("/api/v1/analytics/overview", headers=h).json()["usage"]["cost_inr"] > 0
+
+
+async def test_cost_is_unknown_when_tokens_were_not_reported(client, db, llm, monkeypatch):
+    from app.core.config import get_settings
+    from tests.conftest import say
+    from tests.test_analysis import submit
+
+    monkeypatch.setattr(get_settings(), "llm_price_input_inr_per_million", 100.0)
+    monkeypatch.setattr(get_settings(), "llm_price_output_inr_per_million", 300.0)
+    sunrise = await agent_for(db, "sunrise-realty")
+    h = login(client, "admin@sunrise.local")
+    conv = _chat(client, sunrise.id, h, llm, say("Hello!"), submit())
+    assert client.get(f"/api/v1/conversations/{conv}", headers=h).json()["usage"]["cost_inr"] is None
+
+
+def test_blank_prices_in_env_mean_not_configured():
+    from app.core.config import Settings
+
+    s = Settings(llm_price_input_inr_per_million="", llm_price_output_inr_per_million=" ")
+    assert s.llm_price_input_inr_per_million is None and s.llm_price_output_inr_per_million is None
+
+
 from tests.test_sarvam_agents import sarvam_analytics  # noqa: E402,F401  (fixture)
