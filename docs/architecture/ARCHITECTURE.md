@@ -126,9 +126,9 @@ See [SECURITY.md](../security/SECURITY.md).
 
 ## Data model
 
-Core tables: `tenants, users, roles, business_profiles, agents, agent_configurations, sarvam_agent_links, supported_languages, database_connections, tool_definitions, knowledge_documents, knowledge_chunks, customers, conversations, conversation_messages, conversation_analyses, call_sessions, tool_executions, appointments, leads, escalation_records, analytics_events, audit_logs`.
+Core tables: `tenants, users, roles, business_profiles, agents, agent_configurations, sarvam_agent_links, supported_languages, database_connections, tool_definitions, knowledge_documents, knowledge_chunks, customers, conversations, conversation_messages, conversation_analyses, llm_usage, call_sessions, tool_executions, appointments, leads, escalation_records, analytics_events, audit_logs`.
 
-Removed with the in-house voice pipeline: `voice_profiles` (migration 0003) and `call_events` (0005). `conversation_analyses` was added in 0006, and its `sentiment_source` column in 0007.
+Removed with the in-house voice pipeline: `voice_profiles` (migration 0003) and `call_events` (0005). `conversation_analyses` was added in 0006, and its `sentiment_source` column in 0007. `llm_usage` (0008) holds one row of reported tokens per LLM request made for a conversation, either a reply or the analysis. The engine and the analyst add these rows with their final commit, so a tool's rollback can't drop them.
 
 Industry tables: `properties, sales_executives` (real estate), `departments, doctors, doctor_slots` (healthcare). Site visits and doctor bookings both go to the shared `appointments` table.
 

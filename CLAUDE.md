@@ -6,7 +6,7 @@ Multi-tenant AI customer-care voice platform on Sarvam AI. FastAPI backend (`bac
 - Backend dev: `uv run --directory backend uvicorn app.main:app --port 8000 --reload`. Add `--extra sentiment` when `SENTIMENT_PROVIDER=indicbert`.
 - Frontend dev: `npm --prefix frontend run dev` (port 5173, proxies `/api` to :8000)
 - Tests: `cd backend && uv run pytest -q -p no:cacheprovider -W ignore`. They use a scripted LLM and need no key. Real-model sentiment tests run only with `uv run --extra sentiment` and an exported model; otherwise they're skipped.
-- Frontend type-check: `cd frontend && npx tsc --noEmit`
+- Frontend type-check: `cd frontend && npx tsc --noEmit -p tsconfig.app.json`. A plain `npx tsc --noEmit` uses the root `tsconfig.json`, which only has references, so it checks nothing and always passes.
 - Migrations: `cd backend && uv run alembic upgrade head`; check with `alembic check`. Never edit a migration that's already pushed; add a new one.
 
 ## Hard rules

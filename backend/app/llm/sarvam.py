@@ -1,4 +1,4 @@
-from app.llm.base import LLMResponse, parse_openai_message
+from app.llm.base import LLMResponse, normalize_usage, parse_openai_message
 from app.sarvam.client import SarvamClient, get_sarvam
 
 
@@ -16,7 +16,10 @@ class SarvamLLM:
     async def complete(self, messages: list[dict], tools: list[dict] | None = None, **opts) -> LLMResponse:
         res = await self.client.chat(messages, tools=tools, **self._args(opts))
         choice = (res.get("choices") or [{}])[0]
-        return parse_openai_message(choice.get("message") or {})
+        resp = parse_openai_message(choice.get("message") or {})
+        resp.usage = normalize_usage(res.get("usage"))
+        resp.model = res.get("model") if isinstance(res.get("model"), str) else None
+        return resp
 
 
 _llm = None

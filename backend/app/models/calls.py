@@ -64,6 +64,26 @@ class ConversationAnalysis(IdMixin, TenantMixin, TimestampMixin, Base):
     error: Mapped[str | None] = mapped_column(Text)
 
 
+class LlmUsage(IdMixin, TenantMixin, Base):
+    """Tokens of one LLM request this platform made for a conversation (``purpose``: reply | analysis).
+
+    Token columns are None when the provider didn't report them. Hosted Sarvam Voice Agents run their own LLM inside
+    Sarvam; that usage is not reported to us, so voice calls only have the ``analysis`` rows.
+    """
+
+    __tablename__ = "llm_usage"
+    conversation_id: Mapped[str] = mapped_column(String(36), ForeignKey("conversations.id", ondelete="CASCADE"), index=True)
+    agent_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    purpose: Mapped[str] = mapped_column(String(20))
+    model: Mapped[str | None] = mapped_column(String(80))
+    prompt_tokens: Mapped[int | None] = mapped_column(Integer)
+    completion_tokens: Mapped[int | None] = mapped_column(Integer)
+    total_tokens: Mapped[int | None] = mapped_column(Integer)
+    reasoning_tokens: Mapped[int | None] = mapped_column(Integer)
+    cached_tokens: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
 class CallSession(IdMixin, TenantMixin, Base):
     __tablename__ = "call_sessions"
     conversation_id: Mapped[str] = mapped_column(String(36), ForeignKey("conversations.id", ondelete="CASCADE"), index=True)

@@ -7,7 +7,7 @@ React 19 + TypeScript + Vite + Tailwind. It is the business dashboard, plus the 
 ```bash
 npm install
 npm run dev          # http://localhost:5173 — proxies /api and /health to the backend on :8000
-npx tsc --noEmit     # type-check
+npx tsc --noEmit -p tsconfig.app.json   # type-check (the root tsconfig only has references and checks nothing)
 npm run lint         # oxlint
 npm run build        # dist/: dashboard, then dist/sarvam-voice.js (widget voice bundle, vite.voice.config.ts)
 ```
@@ -37,6 +37,9 @@ Start the backend first (see the [root README](../README.md)).
 - **Call detail:**
   - the transcript, summary, escalations and tool runs;
   - an **AI analysis** card: sentiment, score and trend, who judged it (LLM or IndicBERT), outcome, emotions, topics, the caller's quotes, follow-ups, where the agent fell short, and the fact checks;
-  - **Re-run** runs the analyst again.
+  - **Re-run** runs the analyst again;
+  - a **Token usage** card: total, prompt and completion tokens, split into agent replies and analysis (`TokenUsage.tsx`).
+- **When a call ends:** the Agents page test chat (**End chat** or **New chat**) shows the call's token usage. A Sarvam test call shows it once its transcript is saved.
+- **Calls list:** also has a **Tokens** column.
 
 The API is described in [docs/api/API.md](../docs/api/API.md).

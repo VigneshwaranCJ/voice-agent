@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useApi } from '../hooks/useApi'
 import { api, session } from '../services/api'
-import type { ToolInfo } from '../types'
+import type { ToolInfo, Usage } from '../types'
 import { startSarvamCall, type CallHandle, type CallStatus } from '../voice/sarvamCall'
 import { useToast } from './Toast'
+import { usageLine } from './TokenUsage'
 import { ErrorNote } from './ui'
 
 interface Ids { org_id: string; workspace_id: string; app_id: string }
@@ -47,8 +48,12 @@ export default function SarvamLink({ agentId, enabledTools, catalog }:
     for (const wait of [3000, 10000, 30000, 60000]) {
       await new Promise((r) => setTimeout(r, wait))
       try {
-        const r = await api<{ pending: boolean }>(`/agents/${agentId}/sarvam/calls`, { method: 'POST', json: { interaction_id: interactionId } })
-        if (!r.pending) { setCall((c) => c && { ...c, saved: 'Transcript saved under Calls.' }); return }
+        const r = await api<{ pending: boolean; usage?: Usage }>(`/agents/${agentId}/sarvam/calls`, { method: 'POST', json: { interaction_id: interactionId } })
+        if (!r.pending) {
+          // Only this platform's requests (the analysis): Sarvam doesn't report the voice agent's own usage.
+          const used = r.usage ? ` Analysis: ${usageLine(r.usage)}. The voice agent's own model usage isn't reported by Sarvam.` : ''
+          setCall((c) => c && { ...c, saved: `Transcript saved under Calls.${used}` }); return
+        }
       } catch (e) { setCall((c) => c && { ...c, saved: `Couldn't save the transcript: ${(e as Error).message}` }); return }
     }
     setCall((c) => c && { ...c, saved: 'The transcript isn’t ready yet. Open the call under Calls and use “Refresh transcript”.' })

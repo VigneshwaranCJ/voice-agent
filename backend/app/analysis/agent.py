@@ -35,6 +35,7 @@ from app.core.config import get_settings
 from app.core.logging import log
 from app.llm.base import LLMResponse
 from app.llm.sarvam import SarvamLLM, get_llm
+from app.llm.usage import usage_rows
 from app.models import (
     AnalyticsEvent, CallSession, Conversation, ConversationAnalysis, ConversationMessage, EscalationRecord,
     ToolExecution,
@@ -218,8 +219,10 @@ def _errors(e: ValidationError) -> str:
     return "; ".join(f"{'.'.join(str(p) for p in err['loc']) or 'body'}: {err['msg']}" for err in e.errors()[:8])
 
 
-async def _reason(llm, evidence: Evidence) -> tuple[AnalysisIn | None, int, str | None]:
-    """The reason → validate → self-correct loop. Returns (analysis, attempts, last problem)."""
+async def _reason(llm, evidence: Evidence, responses: list[tuple[str, LLMResponse]]
+                  ) -> tuple[AnalysisIn | None, int, str | None]:
+    """The reason → validate → self-correct loop. Returns (analysis, attempts, last problem).
+    Every LLM response is appended to ``responses`` (for token usage), even if a later attempt raises."""
     settings = get_settings()
     tools = [submit_tool()]
     messages: list[dict] = [{"role": "system", "content": SYSTEM},
@@ -229,6 +232,7 @@ async def _reason(llm, evidence: Evidence) -> tuple[AnalysisIn | None, int, str 
         resp = await asyncio.wait_for(
             llm.complete(messages, tools=tools, temperature=0.1, max_tokens=900),
             timeout=settings.llm_timeout_seconds)
+        responses.append(("analysis", resp))
         args, call_id, problem = _extract(resp)
         if args is not None:
             try:
@@ -338,6 +342,7 @@ async def analyse_conversation(db: AsyncSession, tenant_id: str, conversation_id
     row = await _row(db, tenant_id, ev)
     llm = llm or get_llm()
     alert: dict | None = None  # sent after the commit, so an email never describes a follow-up that wasn't saved
+    responses: list[tuple[str, LLMResponse]] = []  # LLM responses, for token usage
     # Local sentiment first (cheap, no network). Kept even if the LLM step below fails.
     local, local_problem = await _local_sentiment(ev)
     if local:
@@ -348,7 +353,7 @@ async def analyse_conversation(db: AsyncSession, tenant_id: str, conversation_id
         row.status, row.error = "not_configured", "Set SARVAM_API_KEY to analyse conversations."
     else:
         try:
-            analysis, row.attempts, problem = await _reason(llm, ev)
+            analysis, row.attempts, problem = await _reason(llm, ev, responses)
         except Exception as e:  # the analysis is best-effort; the call itself is already saved
             analysis, problem = None, f"{type(e).__name__}: {e}"[:500]
             if isinstance(e, SarvamError) and e.status == 402:
@@ -382,6 +387,7 @@ async def analyse_conversation(db: AsyncSession, tenant_id: str, conversation_id
                 if rec:
                     row.escalation_id = rec.id
                     alert = {"reason": rec.reason, "priority": rec.priority, "summary": rec.summary}
+    db.add_all(usage_rows(responses, tenant_id=tenant_id, conversation_id=ev.conv.id, agent_id=ev.conv.agent_id, llm=llm))
     db.add(AnalyticsEvent(tenant_id=tenant_id, agent_id=ev.conv.agent_id, conversation_id=ev.conv.id,
                           name="conversation_analysed", properties={"status": row.status, "sentiment": row.sentiment,
                                                                     "outcome": row.outcome}))

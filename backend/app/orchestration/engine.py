@@ -14,6 +14,7 @@ from app.core.logging import log
 from app.industries.registry import get_industry
 from app.llm.base import LLMResponse
 from app.llm.sarvam import get_llm
+from app.llm.usage import usage_rows
 from app.models import AnalyticsEvent, ConversationMessage
 from app.orchestration.guardrails import FALLBACK_REPLY, UNRESOLVED_REPLY, human_request_guard, pick
 from app.sarvam.client import SarvamError
@@ -61,6 +62,7 @@ class AgentEngine:
         allowed = set(self.industry.default_tools)
         configured = [t for t in (bundle.config.enabled_tools or []) if t in allowed]
         self.enabled_tools = configured or list(self.industry.default_tools)
+        self._responses: list[tuple[str, LLMResponse]] = []  # this turn's LLM responses, for token usage
 
     def _set_language(self, state: ConversationState, detected: str | None) -> None:
         if detected and detected in (self.bundle.agent.languages or []) and detected != state.language:
@@ -93,6 +95,7 @@ class AgentEngine:
         tool_ctx = ToolContext(db=self.db, tenant_id=state.tenant_id, agent_id=state.agent_id, state=state,
                                business_timezone=self.ctx_mgr.tz)
 
+        self._responses = []
         result = await self._guarded(state, user_text, tool_ctx)
         if result is None:
             result = await self._llm_turn(state, user_text, tool_ctx)
@@ -100,6 +103,9 @@ class AgentEngine:
         state.history.append({"role": "assistant", "content": result.reply})
         state.history = _trim(state.history, self.settings.history_max_messages)
         await self._record(state, "assistant", result.reply, tool_calls=result.tool_calls)
+        # Token usage is added here, with the final commit: a tool's rollback earlier in the turn would discard it.
+        self.db.add_all(usage_rows(self._responses, tenant_id=state.tenant_id, conversation_id=state.conversation_id,
+                                   agent_id=state.agent_id, llm=self.llm))
         self.db.add(AnalyticsEvent(tenant_id=state.tenant_id, agent_id=state.agent_id,
                                    conversation_id=state.conversation_id, name="turn",
                                    properties={"language": state.language, "tools": [t["name"] for t in result.tool_calls],
@@ -123,7 +129,9 @@ class AgentEngine:
 
     async def _ask(self, messages: list[dict], tools: list[dict] | None, opts: dict) -> LLMResponse:
         """One LLM round."""
-        return await asyncio.wait_for(self.llm.complete(messages, tools=tools, **opts), timeout=self.settings.llm_timeout_seconds)
+        resp = await asyncio.wait_for(self.llm.complete(messages, tools=tools, **opts), timeout=self.settings.llm_timeout_seconds)
+        self._responses.append(("reply", resp))
+        return resp
 
     async def _llm_turn(self, state: ConversationState, user_text: str, tool_ctx: ToolContext) -> TurnResult:
         system = await self.ctx_mgr.system_prompt(state, user_text)

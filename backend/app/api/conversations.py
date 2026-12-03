@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.analysis.agent import analyse_conversation, analysis_out
 from app.core.deps import DB, Principal, audit, tenant_scope
 from app.core.timeutil import as_utc
+from app.llm.usage import conversation_usage, total_tokens_by_conversation
 from app.models import (
     Appointment, BusinessProfile, CallSession, Conversation, ConversationAnalysis, ConversationMessage, EscalationRecord,
     Lead, ToolExecution,
@@ -53,9 +54,11 @@ async def list_conversations(agent_id: str | None = None, status: str | None = N
     found = {a.conversation_id: a for a in (await db.execute(select(ConversationAnalysis).where(
         ConversationAnalysis.tenant_id == p.tenant_id,
         ConversationAnalysis.conversation_id.in_([c.id for c in rows])))).scalars()} if rows else {}
+    tokens = await total_tokens_by_conversation(db, p.tenant_id, [c.id for c in rows])
     out = []
     for c in rows:
         item = ConversationOut.model_validate(c)
+        item.total_tokens = tokens.get(c.id)
         a = found.get(c.id)
         if a and a.status == "done":
             item.sentiment, item.sentiment_score, item.outcome = a.sentiment, a.sentiment_score, a.outcome
@@ -97,6 +100,7 @@ async def conversation_detail(conv_id: str, p: Principal = Depends(tenant_scope)
         "call": {"duration_seconds": call.duration_seconds, "status": call.status, "end_reason": call.end_reason,
                  "recording_consent": call.recording_consent} if call else None,
         "analysis": analysis_out(analysis),
+        "usage": await conversation_usage(db, p.tenant_id, conv_id),
     }
 
 

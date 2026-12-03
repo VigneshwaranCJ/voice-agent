@@ -62,6 +62,12 @@ Legend: ✅ done · 🟡 partial · ⬜ pending
 - ✅ Calls:
   - filters (status, channel, sentiment, dates), transcript search, CSV export with sentiment and outcome, load more;
   - an AI analysis card per call, with a Re-run button.
+- ✅ Token usage per call (2026-12-03), from Sarvam's reported `usage`:
+  - shown when a test chat ends (**End chat**) or a test call's transcript is saved;
+  - on each call's page, split into replies and analysis;
+  - as a Tokens column (and CSV field) in Calls.
+
+  Voice calls show only the analysis tokens: Sarvam doesn't report the voice agent's own usage. ⬜ Token totals on the dashboard, and cost in rupees (needs Sarvam's price per token).
 - ✅ Analytics: busiest hours and days in the business timezone, lead pipeline, outcomes. A caller sentiment panel links to the filtered Calls list.
 - ✅ Website chat widget (`widget.js`, HTTP only, Shadow DOM) with embed snippet and preview page
 - ✅ Email alerts to business admins on new leads and handoffs (any SMTP provider; off until configured)

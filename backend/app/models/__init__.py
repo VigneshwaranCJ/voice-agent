@@ -7,6 +7,7 @@ from app.models.calls import (
     ConversationAnalysis,
     ConversationMessage,
     EscalationRecord,
+    LlmUsage,
     ToolExecution,
 )
 from app.models.crm import Appointment, Customer, Lead
@@ -28,5 +29,5 @@ __all__ = [
     "Base", "Tenant", "Role", "User", "BusinessProfile", "SupportedLanguage", "Agent",
     "AgentConfiguration", "SarvamAgentLink", "DatabaseConnection", "ToolDefinition", "KnowledgeDocument", "KnowledgeChunk",
     "Customer", "Lead", "Appointment", "Conversation", "ConversationAnalysis", "ConversationMessage", "CallSession",
-    "ToolExecution", "EscalationRecord", "AnalyticsEvent", "AuditLog",
+    "ToolExecution", "LlmUsage", "EscalationRecord", "AnalyticsEvent", "AuditLog",
 ]
