@@ -25,9 +25,9 @@
   var LEFT = script.getAttribute('data-position') === 'left'
   var STORE = 'vc-widget:' + AGENT
 
-  var state = { token: null, expires: 0, conv: null, lines: [], agent: null, busy: false, voice: null, call: null, callStatus: '' }
-  try { var saved = JSON.parse(sessionStorage.getItem(STORE) || 'null'); if (saved) { state.conv = saved.conv; state.lines = saved.lines || [] } } catch (e) {}
-  function persist() { try { sessionStorage.setItem(STORE, JSON.stringify({ conv: state.conv, lines: state.lines.slice(-50) })) } catch (e) {} }
+  var state = { token: null, expires: 0, conv: null, lines: [], agent: null, busy: false, voice: null, call: null, callStatus: '', rating: null }
+  try { var saved = JSON.parse(sessionStorage.getItem(STORE) || 'null'); if (saved) { state.conv = saved.conv; state.lines = saved.lines || []; state.rating = saved.rating || null } } catch (e) {}
+  function persist() { try { sessionStorage.setItem(STORE, JSON.stringify({ conv: state.conv, lines: state.lines.slice(-50), rating: state.rating })) } catch (e) {} }
 
   // ---------- DOM ----------
   var host = document.createElement('div')
@@ -59,6 +59,9 @@
     'input:focus{border-color:' + COLOR + '}' +
     'button.send{border:0;border-radius:12px;padding:0 14px;background:' + COLOR + ';color:#fff;font-size:14px;cursor:pointer}' +
     'button.send:disabled{opacity:.5;cursor:default}' +
+    '.rate{display:none;align-items:center;gap:8px;padding:6px 12px;border-top:1px solid #e5e5ea;background:#fffbeb;font-size:12.5px;color:#6e6e73;white-space:nowrap}.rate.show{display:flex}' +
+    '.stars{display:flex}.star{border:0;background:none;padding:1px;cursor:pointer;color:#d2d2d7;line-height:0;border-radius:6px}.star.on{color:#f5a524}.star:focus-visible{outline:2px solid ' + COLOR + '}.star:disabled{cursor:default}' +
+    '.rmsg{margin-left:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:12px}' +
     '.foot{font-size:10.5px;color:#86868b;text-align:center;padding:0 10px 8px;background:#fff}' +
     '@media (max-width:480px){.panel{' + side + ':12px;bottom:80px;height:calc(100vh - 100px)}}' +
     '</style>' +
@@ -70,6 +73,7 @@
     '<button class="icon new" type="button">New chat</button><button class="icon close" type="button" aria-label="Close chat">✕</button></div>' +
     '<div class="callbar" role="status" aria-live="polite"></div>' +
     '<div class="msgs" aria-live="polite"></div>' +
+    '<div class="rate"><span>Rate this chat</span><span class="stars" role="radiogroup" aria-label="Rate this chat"></span><span class="rmsg" aria-live="polite"></span></div>' +
     '<form><input type="text" maxlength="2000" placeholder="Type your message…" aria-label="Message"><button class="send" type="submit">Send</button></form>' +
     '<div class="foot">AI assistant · it can make mistakes</div></div>'
 
@@ -77,6 +81,33 @@
   var $ = function (sel) { return root.querySelector(sel) }
   var launch = $('.launch'), panel = $('.panel'), msgs = $('.msgs'), form = $('form'), input = $('input'), send = $('.send')
   var callBtn = $('.call'), callbar = $('.callbar')
+  var rateBar = $('.rate'), starsBox = $('.stars'), rateMsg = $('.rmsg')
+  var STAR = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg>'
+  var RATE_LABELS = ['Poor', 'Fair', 'Good', 'Very good', 'Excellent']
+  for (var i = 1; i <= 5; i++) {
+    var b = document.createElement('button')
+    b.type = 'button'; b.className = 'star'; b.innerHTML = STAR
+    b.setAttribute('role', 'radio'); b.setAttribute('aria-label', i + ' – ' + RATE_LABELS[i - 1]); b.dataset.score = String(i)
+    starsBox.appendChild(b)
+  }
+  function paintStars(n) {
+    Array.prototype.forEach.call(starsBox.children, function (b, i) {
+      b.classList.toggle('on', i < n); b.setAttribute('aria-checked', String(state.rating === i + 1))
+    })
+  }
+  // The visitor's post-call rating (1-5) for this chat; the business sees the average on its dashboard.
+  function rate(score) {
+    if (!state.conv) return
+    var conv = state.conv
+    rateMsg.textContent = 'Saving…'
+    ensureSession()
+      .then(function () { return post('/chat/' + encodeURIComponent(conv) + '/rating', { score: score }, true) })
+      .then(function () { if (state.conv !== conv) return; state.rating = score; persist(); rateMsg.textContent = 'Thanks!'; paintStars(score) })
+      .catch(function () { rateMsg.textContent = 'Not saved, try again' })
+  }
+  starsBox.addEventListener('click', function (e) { var b = e.target.closest('.star'); if (b) rate(Number(b.dataset.score)) })
+  starsBox.addEventListener('mouseover', function (e) { var b = e.target.closest('.star'); if (b) { paintStars(Number(b.dataset.score)); rateMsg.textContent = RATE_LABELS[b.dataset.score - 1] } })
+  starsBox.addEventListener('mouseleave', function () { paintStars(state.rating || 0); rateMsg.textContent = state.rating ? 'Thanks!' : '' })
   $('.n').textContent = TITLE
 
   function render() {
@@ -90,6 +121,10 @@
     if (state.busy) { var t = document.createElement('div'); t.className = 'typing'; t.textContent = 'Typing…'; msgs.appendChild(t) }
     msgs.scrollTop = msgs.scrollHeight
     send.disabled = state.busy
+    // Rating appears once there's a conversation with at least one reply from the agent.
+    rateBar.classList.toggle('show', !!state.conv)
+    paintStars(state.rating || 0)
+    if (!rateMsg.textContent && state.rating) rateMsg.textContent = 'Thanks!'
   }
   function add(role, text) { state.lines.push({ role: role, text: text }); if (role !== 'sys') persist(); render() }
 
@@ -183,7 +218,7 @@
     state.busy = true; render()
     return ensureSession()
       .then(function () { return post('/chat', { text: text, conversation_id: state.conv }, true) })
-      .then(function (r) { state.conv = r.conversation_id; state.busy = false; add('agent', r.reply) })
+      .then(function (r) { if (r.conversation_id !== state.conv) { state.rating = null; rateMsg.textContent = '' } state.conv = r.conversation_id; state.busy = false; add('agent', r.reply) })
       .catch(function (e) {
         if (e.status === 401 && !retried) { state.token = null; return ask(text, true) } // session expired: renew once
         if (e.status === 404 && state.conv && !retried) { state.conv = null; return ask(text, true) } // old chat ended
@@ -203,7 +238,7 @@
   root.addEventListener('keydown', function (e) { if (e.key === 'Escape' && panel.classList.contains('open')) toggle(false) })
   $('.new').addEventListener('click', function () {
     if (state.conv && state.token) post('/chat/' + encodeURIComponent(state.conv) + '/end', {}, true).catch(function () {})
-    state.conv = null; state.lines = []; persist(); start(); render(); input.focus()
+    state.conv = null; state.lines = []; state.rating = null; rateMsg.textContent = ''; persist(); start(); render(); input.focus()
   })
   form.addEventListener('submit', function (e) {
     e.preventDefault()

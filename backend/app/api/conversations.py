@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.analysis.agent import analyse_conversation, analysis_out
 from app.core.deps import DB, Principal, audit, tenant_scope
 from app.core.timeutil import as_utc
-from app.llm.usage import conversation_usage, total_tokens_by_conversation
+from app.llm.usage import conversation_usage, period_usage, total_tokens_by_conversation
 from app.models import (
     Appointment, BusinessProfile, CallSession, Conversation, ConversationAnalysis, ConversationMessage, EscalationRecord,
     Lead, ToolExecution,
@@ -213,6 +213,7 @@ async def analytics_overview(days: int = Query(30, le=365), p: Principal = Depen
     missed = await scalar(select(func.count()).select_from(calls).where(calls.c.status == "missed"))
     avg_dur = await scalar(select(func.avg(calls.c.duration_seconds)))
     csat = await scalar(select(func.avg(conv_base.c.satisfaction)))
+    rated = await scalar(select(func.count()).select_from(conv_base).where(conv_base.c.satisfaction.is_not(None)))
     tools = (await db.execute(select(ToolExecution.tool_name, func.count()).where(
         ToolExecution.tenant_id == t, ToolExecution.created_at >= since).group_by(ToolExecution.tool_name)
         .order_by(func.count().desc()).limit(10))).all()
@@ -236,6 +237,7 @@ async def analytics_overview(days: int = Query(30, le=365), p: Principal = Depen
     by_sentiment = dict((await db.execute(select(done.c.sentiment, func.count()).group_by(done.c.sentiment))).all())
     avg_sentiment = (await db.execute(select(func.avg(done.c.sentiment_score)))).scalar()
     needs_human = await scalar(select(func.count()).select_from(done).where(done.c.needs_human.is_(True)))
+    usage = await period_usage(db, t, select(conv_base.c.id), tz)
     return {
         "days": days, "total_conversations": total, "total_calls": call_total,
         "answered_calls": call_total - missed, "missed_calls": missed,
@@ -243,7 +245,7 @@ async def analytics_overview(days: int = Query(30, le=365), p: Principal = Depen
         "resolved": resolved, "resolution_rate": round(resolved / ended, 3) if ended else None,
         "escalated": by_status.get("escalated", 0), "by_status": by_status,
         "languages": {k or "unknown": v for k, v in by_lang.items()}, "channels": by_channel,
-        "customer_satisfaction": round(float(csat), 2) if csat else None,
+        "customer_satisfaction": round(float(csat), 2) if csat else None, "satisfaction_ratings": rated,
         "top_tools": [{"tool": n, "count": c} for n, c in tools],
         "daily": [{"date": d, "count": c} for d, c in sorted(per_day.items())],
         "hours": [per_hour.get(h, 0) for h in range(24)], "timezone": tz_name,
@@ -252,4 +254,5 @@ async def analytics_overview(days: int = Query(30, le=365), p: Principal = Depen
         "sentiment": {"analysed": sum(by_sentiment.values()), "by_label": by_sentiment,
                       "average_score": round(float(avg_sentiment), 2) if avg_sentiment is not None else None,
                       "needs_human": needs_human},
+        "usage": usage,
     }

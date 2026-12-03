@@ -61,6 +61,14 @@ Voice runs on hosted Sarvam Voice Agents. Audio flows between the browser and Sa
   It never contacts the caller or changes bookings.
 - **Re-runs** are audited (`analysis.rerun` in `audit_logs`).
 
+## Caller ratings
+- A rating is a number from 1 to 5 stored on the conversation (`satisfaction`). No free text is collected.
+- The public route takes tenant and agent from the widget token and accepts only that agent's widget chats. Dashboard ratings are tenant-scoped and audited.
+
+## Token usage records
+- `llm_usage` stores only token counts, the model name and the purpose (`reply` or `analysis`) for each LLM request. It stores no prompts, replies or caller data.
+- Rows carry the conversation's `tenant_id` and are read only through tenant-scoped routes: the call page, the Calls list, the dashboard overview and the end-of-chat response. They are never returned on the public widget routes.
+
 ## Emergency handling (healthcare)
 - A deterministic, word-bounded regex runs **before** the LLM (English, Tamil, Tanglish, Hindi).
 - When it matches:

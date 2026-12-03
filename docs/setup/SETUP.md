@@ -39,6 +39,7 @@ The demo passwords are the `SEED_*` values in `.env`. The defaults are `ChangeMe
 **Optional features**
 - **Voice calls:** Sarvam Voice Agents need `SARVAM_AGENTS_API_KEY` and a linked agent. See [SARVAM_VOICE.md](../deploy/SARVAM_VOICE.md).
 - **Post-call analysis:** runs automatically when a conversation ends, using `SARVAM_API_KEY`. Set `ANALYSIS_AUTO_FOLLOW_UP=false` to stop it from opening follow-ups.
+- **LLM cost in rupees (optional):** set `LLM_PRICE_INPUT_INR_PER_MILLION` and `LLM_PRICE_OUTPUT_INR_PER_MILLION` to your Sarvam plan's prices. Token usage then shows a cost; left empty, it shows tokens only.
 - **Local IndicBERT sentiment:** `SENTIMENT_PROVIDER=indicbert`. It needs `uv sync --extra sentiment` and a one-time model export. After that, start the backend with `--extra sentiment`, because a plain `uv run` removes the extra's packages. See [SENTIMENT.md](SENTIMENT.md).
 - **Email alerts:** set `SMTP_*` and `PUBLIC_BASE_URL`.
 

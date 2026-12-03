@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { api } from '../services/api'
 import { LANGUAGES, type Usage } from '../types'
 import { Select } from './Select'
+import { StarRating } from './StarRating'
 import { TokenUsage } from './TokenUsage'
 import { Badge } from './ui'
 
@@ -11,7 +13,7 @@ interface ChatOut {
 }
 interface Line {
   role: 'user' | 'agent' | 'system' | 'ended'; text: string; language?: string; tools?: string[]; escalated?: boolean
-  usage?: Usage | null
+  usage?: Usage | null; conversationId?: string; rating?: number | null
 }
 
 /** Chat with an agent's saved configuration over plain HTTP (same engine, tools and guardrails as voice calls).
@@ -36,10 +38,15 @@ export default function TestChat({ agentId, languages }: { agentId: string; lang
     setBusy(true)
     try {
       const r = await api<{ usage?: Usage }>(`/conversations/${conv}/end`, { method: 'POST' })
-      return { role: 'ended', text: 'Chat ended and saved under Calls.', usage: r.usage ?? null }
+      return { role: 'ended', text: 'Chat ended', usage: r.usage ?? null, conversationId: conv }
     } catch (e) {
       return { role: 'system', text: `Couldn't end the chat: ${(e as Error).message}` }
     } finally { setConv(null); setBusy(false) }
+  }
+  /** The caller's post-call rating (1-5), saved on the conversation; the dashboard averages it. */
+  const rate = async (conversationId: string, score: number) => {
+    await api(`/conversations/${conversationId}/rating`, { method: 'POST', json: { score } })
+    setLines((ls) => ls.map((l) => (l.role === 'ended' && l.conversationId === conversationId ? { ...l, rating: score } : l)))
   }
   const end = async () => { const line = await endChat(); if (line) setLines((l) => [...l, line]) }
   // New chat: end the current one, keep only its usage summary.
@@ -80,8 +87,19 @@ export default function TestChat({ agentId, languages }: { agentId: string; lang
         {lines.map((l, i) => l.role === 'system' ? (
           <div key={i} className="text-center text-sm text-rose-600">{l.text}</div>
         ) : l.role === 'ended' ? (
-          <div key={i} className="mx-auto max-w-sm rounded-2xl bg-white p-4 ring-1 ring-black/5">
-            <div className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-500">{l.text} Token usage</div>
+          <div key={i} className="animate-rise mx-auto w-full max-w-md rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
+            <div className="mb-3 flex items-center gap-2">
+              <span className="grid h-6 w-6 place-items-center rounded-full bg-emerald-50 text-emerald-600 ring-1 ring-inset ring-emerald-600/15" aria-hidden>
+                <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3.5 8.5l3 3 6-7" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              </span>
+              <span className="text-sm font-medium text-slate-900">{l.text}</span>
+              {l.conversationId && <Link to={`/calls/${l.conversationId}`} className="ml-auto text-xs font-medium text-brand-600 hover:underline">View call →</Link>}
+            </div>
+            {l.conversationId && (
+              <div className="mb-3 rounded-xl bg-amber-50/60 px-3 py-2 ring-1 ring-inset ring-amber-500/10">
+                <StarRating value={l.rating ?? null} onRate={(s) => rate(l.conversationId!, s)} label="Rate this chat as the caller" />
+              </div>
+            )}
             {l.usage ? <TokenUsage usage={l.usage} /> : <div className="text-sm text-slate-500">Usage isn't available.</div>}
           </div>
         ) : (

@@ -3,16 +3,21 @@ import { Link } from 'react-router-dom'
 import { ErrorNote, Icons, PageHeader, Panel, Skeleton, Stat } from '../components/ui'
 import { useApi } from '../hooks/useApi'
 import { useAuth } from '../hooks/useAuth'
-import { LANGUAGES } from '../types'
+import { TokenUsage } from '../components/TokenUsage'
+import { rupees, shortTokens } from '../utils/tokens'
+import { LANGUAGES, type Usage } from '../types'
 
 interface Overview {
   total_conversations: number; total_calls: number; answered_calls: number; missed_calls: number
   avg_call_duration_seconds: number; resolved: number; resolution_rate: number | null; escalated: number
   languages: Record<string, number>; channels: Record<string, number>; customer_satisfaction: number | null
+  /** How many conversations callers rated (1-5) in the period. */
+  satisfaction_ratings?: number
   top_tools: { tool: string; count: number }[]; daily: { date: string; count: number }[]
   hours: number[]; timezone: string; by_status: Record<string, number>
   leads: { total: number; by_status: Record<string, number> }; escalations: { total: number; by_status: Record<string, number> }
   sentiment?: { analysed: number; by_label: Record<string, number>; average_score: number | null; needs_human: number }
+  usage?: Usage & { conversations: number; daily?: { date: string; tokens: number }[] }
 }
 
 const SENTIMENT_ORDER = ['positive', 'neutral', 'mixed', 'negative'] as const
@@ -56,6 +61,66 @@ function SentimentSummary({ s }: { s: NonNullable<Overview['sentiment']> }) {
 }
 
 const DAYS = 30
+
+/** Last DAYS days as local YYYY-MM-DD keys, oldest first. */
+function lastDays(): { key: string; date: Date }[] {
+  const today = new Date(); today.setHours(0, 0, 0, 0)
+  return Array.from({ length: DAYS }, (_, i) => {
+    const d = new Date(today); d.setDate(today.getDate() - (DAYS - 1 - i))
+    return { date: d, key: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+  })
+}
+
+/** Dashboard token panel: the period's totals and split, then tokens per day and per-conversation averages. */
+function UsageSummary({ u }: { u: NonNullable<Overview['usage']> }) {
+  const days = useMemo(() => {
+    const by = new Map((u.daily ?? []).map((d) => [d.date, d.tokens]))
+    return lastDays().map((d) => ({ ...d, tokens: by.get(d.key) ?? 0 }))
+  }, [u.daily])
+  const [hover, setHover] = useState<number | null>(null)
+  if (!u.requests) {
+    return <div className="py-6 text-center text-sm text-slate-500">No LLM requests in this period yet. Token usage appears here once a chat or a call's analysis runs.</div>
+  }
+  const max = Math.max(1, ...days.map((d) => d.tokens))
+  const perConv = u.total_tokens != null && u.conversations ? Math.round(u.total_tokens / u.conversations) : null
+  const costPerConv = u.cost_inr != null && u.conversations ? u.cost_inr / u.conversations : null
+  const fmt = (d: Date) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  const h = hover != null ? days[hover] : null
+  return (
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+      <TokenUsage usage={u} voice />
+      <div className="lg:border-l lg:border-slate-200 lg:pl-6">
+        <div className="grid grid-cols-3 gap-3">
+          {[
+            ['Conversations', u.conversations.toLocaleString(), 'used the LLM'],
+            ['Avg tokens', perConv == null ? '—' : shortTokens(perConv), 'per conversation'],
+            ['Avg cost', costPerConv == null ? '—' : rupees(costPerConv), u.pricing ? 'per conversation' : 'prices not set'],
+          ].map(([label, value, hint]) => (
+            <div key={label} className="min-w-0 rounded-2xl bg-slate-50 p-3">
+              <div className="text-xs text-slate-500">{label}</div>
+              <div className="mt-1 truncate text-lg font-semibold tabular-nums text-slate-900">{value}</div>
+              <div className="text-[11px] text-slate-400">{hint}</div>
+            </div>
+          ))}
+        </div>
+        <div className="mt-5 flex items-baseline justify-between text-xs text-slate-500">
+          <span>Tokens per day</span>
+          <span className="tabular-nums" aria-live="polite">{h ? `${fmt(h.date)} · ${h.tokens.toLocaleString()} tokens` : `peak ${shortTokens(max)}`}</span>
+        </div>
+        <div className="mt-2 flex h-24 items-end gap-[3px]" role="img" onMouseLeave={() => setHover(null)}
+          aria-label={`Tokens per day, last ${DAYS} days. Peak ${max.toLocaleString()}.`}>
+          {days.map((d, i) => (
+            <div key={d.key} className="group flex h-full flex-1 items-end" onMouseEnter={() => setHover(i)}>
+              <div className={`w-full rounded-t-[3px] transition-[height,background-color] duration-500 ${d.tokens ? (hover === i ? 'bg-brand-600' : 'bg-brand-300') : 'bg-slate-100'}`}
+                style={{ height: d.tokens ? `${Math.max(6, (d.tokens / max) * 100)}%` : '3px' }} />
+            </div>
+          ))}
+        </div>
+        <div className="mt-1.5 flex justify-between text-[11px] text-slate-400"><span>{fmt(days[0].date)}</span><span>Today</span></div>
+      </div>
+    </div>
+  )
+}
 
 /** Width of the chart's box in CSS px. Charts draw at 1:1, so they keep their height and 11px labels however wide
  *  the page is, instead of scaling up like a picture. */
@@ -287,7 +352,10 @@ export default function Dashboard() {
             <Stat label="Avg call duration" value={`${Math.round(data.avg_call_duration_seconds)}s`} icon={Icons.clock} tone="violet" />
             <Stat label="Resolution rate" value={rate == null ? '—' : `${rate}%`} hint={`${data.resolved} resolved`} icon={Icons.target} tone="green" />
             <Stat label="Escalated" value={data.escalated} hint="Handed to a human" icon={Icons.alert} tone={data.escalated ? 'rose' : 'slate'} />
-            <Stat label="Customer satisfaction" value={data.customer_satisfaction ?? '—'} hint="Post-call rating (Phase 5)" icon={Icons.star} tone="amber" />
+            <Stat label="Customer satisfaction"
+              value={data.customer_satisfaction == null ? '—' : <>{data.customer_satisfaction.toFixed(1)}<span className="text-base font-medium text-slate-400"> / 5</span></>}
+              hint={data.satisfaction_ratings ? `From ${data.satisfaction_ratings} caller rating${data.satisfaction_ratings === 1 ? '' : 's'}` : 'No ratings yet · callers rate after a chat'}
+              icon={Icons.star} tone="amber" />
           </div>
 
           <div className="stagger mt-6 grid grid-cols-1 gap-4 lg:grid-cols-3">
@@ -315,6 +383,13 @@ export default function Dashboard() {
             {data.sentiment && (
               <Panel className="lg:col-span-3" title="Caller sentiment" subtitle={`From the AI analysis of ${data.sentiment.analysed} ended conversation${data.sentiment.analysed === 1 ? '' : 's'}`}>
                 <SentimentSummary s={data.sentiment} />
+              </Panel>
+            )}
+            {data.usage && (
+              <Panel className="lg:col-span-3" title="LLM token usage"
+                subtitle={`Tokens this platform's AI used in the last ${DAYS} days${data.usage.pricing ? ', with estimated cost' : ''}`}
+                actions={<Link to="/calls" className="btn-ghost btn-sm">See per call</Link>}>
+                <UsageSummary u={data.usage} />
               </Panel>
             )}
           </div>

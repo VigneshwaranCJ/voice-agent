@@ -38,8 +38,10 @@ Start the backend first (see the [root README](../README.md)).
   - the transcript, summary, escalations and tool runs;
   - an **AI analysis** card: sentiment, score and trend, who judged it (LLM or IndicBERT), outcome, emotions, topics, the caller's quotes, follow-ups, where the agent fell short, and the fact checks;
   - **Re-run** runs the analyst again;
-  - a **Token usage** card: total, prompt and completion tokens, split into agent replies and analysis (`TokenUsage.tsx`).
+  - a **Token usage** card: total, prompt and completion tokens, and a bar split into agent replies and analysis, with an estimated cost when prices are set (`TokenUsage.tsx`; formatting helpers in `src/utils/tokens.ts`).
 - **When a call ends:** the Agents page test chat (**End chat** or **New chat**) shows the call's token usage. A Sarvam test call shows it once its transcript is saved.
 - **Calls list:** also has a **Tokens** column.
+- **Ratings:** the test chat's ended card and the website widget have 1–5 stars (`StarRating.tsx`). The call page shows the rating, and the dashboard's **Customer satisfaction** tile averages them.
+- **Dashboard:** an **LLM token usage** panel totals the period's tokens, splits them into replies and analysis, and shows tokens per day plus average tokens and cost per conversation. Costs in rupees appear everywhere usage is shown once the backend's `LLM_PRICE_*` settings are set.
 
 The API is described in [docs/api/API.md](../docs/api/API.md).

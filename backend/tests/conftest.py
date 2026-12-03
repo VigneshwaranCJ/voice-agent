@@ -15,6 +15,9 @@ os.environ.update({
     "SEED_DEMO_DATA": "false",
     # The developer may run IndicBERT locally; tests choose their sentiment scorer explicitly.
     "SENTIMENT_PROVIDER": "llm",
+    # No prices by default, so costs are "not configured" unless a test sets them.
+    "LLM_PRICE_INPUT_INR_PER_MILLION": "",
+    "LLM_PRICE_OUTPUT_INR_PER_MILLION": "",
     # Seeded logins are fixed for tests, whatever the developer's .env says.
     "SEED_ADMIN_EMAIL": "admin@platform.local",
     "SEED_ADMIN_PASSWORD": "ChangeMe-Admin-123",

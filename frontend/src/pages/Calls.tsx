@@ -10,6 +10,7 @@ import { useApi } from '../hooks/useApi'
 import { useAuth } from '../hooks/useAuth'
 import { api } from '../services/api'
 import { LANGUAGES, SENTIMENT_TONE, type Analysis, type Conversation, type Message, type Usage } from '../types'
+import { Stars } from '../components/StarRating'
 import { TokenUsage } from '../components/TokenUsage'
 
 const PAGE = 100
@@ -254,11 +255,19 @@ export function CallDetail() {
             <div className="mt-3 flex flex-wrap gap-2"><Badge tone={statusTone(c.status)}>{c.status}</Badge>
               {data.call?.duration_seconds != null && <Badge>{Math.round(data.call.duration_seconds)}s</Badge>}
               {data.call?.end_reason && <Badge>{data.call.end_reason}</Badge>}</div>
+            <div className="mt-3 flex items-center gap-2 border-t border-slate-100 pt-3">
+              <span className="text-slate-500">Caller rating</span>
+              {c.satisfaction ? <><Stars value={c.satisfaction} /><span className="tabular-nums text-slate-700">{c.satisfaction}/5</span></>
+                : <span className="text-slate-400">Not rated</span>}
+            </div>
           </div>
           <AnalysisCard a={data.analysis} ended={c.status !== 'active'} onRerun={rerun} running={analysing} />
           {data.usage && (
             <div className="card">
-              <h2 className="card-title mb-2">Token usage</h2>
+              <div className="mb-4">
+                <h2 className="card-title">Token usage</h2>
+                <p className="card-desc">LLM tokens this platform used for this call</p>
+              </div>
               {data.usage.requests ? <TokenUsage usage={data.usage} voice={c.channel === 'sarvam_voice'} />
                 : <p className="text-sm text-slate-500">{c.channel === 'sarvam_voice'
                   ? 'No LLM requests from this platform yet. The Sarvam voice agent’s own usage isn’t reported by Sarvam.'

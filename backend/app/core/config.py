@@ -73,6 +73,11 @@ class Settings(BaseSettings):
     sentiment_model_dir: str = "models/indicbert-sentiment"
     sentiment_quantized: bool = True  # model.int8.onnx (~4x smaller, near-identical scores) instead of model.onnx
 
+    # LLM prices in rupees per million tokens, from your Sarvam plan's pricing page. Both must be set for costs to
+    # show; unset, the dashboard shows tokens only ("cost not configured"). Nothing is assumed.
+    llm_price_input_inr_per_million: float | None = Field(default=None, ge=0)
+    llm_price_output_inr_per_million: float | None = Field(default=None, ge=0)
+
     # Engine limits
     llm_timeout_seconds: float = 20.0
     tool_timeout_seconds: float = 8.0
@@ -84,6 +89,12 @@ class Settings(BaseSettings):
     seed_admin_email: str = "admin@platform.local"
     seed_admin_password: str = "ChangeMe-Admin-123"
     seed_tenant_password: str = "ChangeMe-Tenant-123"
+
+    @field_validator("llm_price_input_inr_per_million", "llm_price_output_inr_per_million", mode="before")
+    @classmethod
+    def _blank_price(cls, v):
+        """`LLM_PRICE_...=` left empty in .env means "not configured", not an error."""
+        return None if isinstance(v, str) and not v.strip() else v
 
     @field_validator("database_url")
     @classmethod

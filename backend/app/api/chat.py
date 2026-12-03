@@ -14,12 +14,12 @@ from app.context.manager import load_agent_bundle
 from app.context.state import get_state_store
 from app.core.config import get_settings
 from app.llm.sarvam import SarvamLLM, get_llm
-from app.core.deps import DB, Principal, tenant_scope
+from app.core.deps import DB, Principal, audit, tenant_scope
 from app.models import Agent, Conversation
 from app.orchestration.engine import AgentEngine, greeting_for
 from app.llm.usage import conversation_usage
 from app.orchestration.lifecycle import end_conversation, start_conversation
-from app.schemas.api import ChatIn, ChatOut
+from app.schemas.api import ChatIn, ChatOut, RatingIn
 from app.security.crypto import create_access_token, decode_token
 from app.api.sarvam_agents import (
     mint_session, public_voice_info, sarvam_link_for, save_transcript, valid_interaction_id,
@@ -104,6 +104,32 @@ async def widget_chat_end(conv_id: str, request: Request, authorization: str | N
     return {"ok": True}
 
 
+async def _rate(db: AsyncSession, conv: Conversation | None, score: int) -> dict:
+    if not conv:
+        raise HTTPException(404, "Conversation not found")
+    conv.satisfaction = score
+    return {"ok": True, "satisfaction": score}
+
+
+@router.post("/public/chat/{conv_id}/rating")
+async def widget_chat_rating(conv_id: str, request: Request, authorization: str | None = Header(default=None),
+                             db: AsyncSession = DB):
+    """The visitor rates their widget chat, 1-5. Body: {token, score}. Only this widget's own chats: tenant and agent
+    come from the widget token, and the conversation must be a widget chat of that agent. Rating again replaces it."""
+    data = await _widget_body(request)
+    a = await widget_agent_for_token(db, authorization or data.pop("token", None))
+    try:
+        body = RatingIn.model_validate(data)
+    except ValidationError as e:
+        raise HTTPException(422, e.errors(include_url=False, include_context=False)) from None
+    conv = (await db.execute(select(Conversation).where(
+        Conversation.tenant_id == a.tenant_id, Conversation.agent_id == a.id, Conversation.id == conv_id,
+        Conversation.channel == "widget"))).scalar_one_or_none()
+    out = await _rate(db, conv, body.score)
+    await db.commit()
+    return out
+
+
 @router.get("/public/sarvam/{agent_id}/{token}/orgs/{org_id}/workspaces/{workspace_id}/apps/{app_id}/url")
 async def widget_voice_session(agent_id: str, token: str, org_id: str, workspace_id: str, app_id: str,
                                interaction_type: str | None = Query(default=None),
@@ -162,6 +188,18 @@ async def _text_turn(db: AsyncSession, agent_id: str, tenant_id: str, body: Chat
     result = await engine.handle_turn(state, body.text, body.language)
     return ChatOut(conversation_id=state.conversation_id, reply=result.reply, language=result.language,
                    events=result.events, tool_calls=result.tool_calls, escalated=result.escalated)
+
+
+@router.post("/conversations/{conv_id}/rating")
+async def rate_chat(conv_id: str, body: RatingIn, request: Request, p: Principal = Depends(tenant_scope),
+                    db: AsyncSession = DB):
+    """Record the caller's rating (1-5) for a conversation, e.g. after a test chat. Rating again replaces it."""
+    conv = (await db.execute(select(Conversation).where(Conversation.tenant_id == p.tenant_id,
+                                                        Conversation.id == conv_id))).scalar_one_or_none()
+    out = await _rate(db, conv, body.score)
+    await audit(db, request, p, "rating", "conversation", conv_id, score=body.score)
+    await db.commit()
+    return out
 
 
 @router.post("/conversations/{conv_id}/end")

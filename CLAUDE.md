@@ -23,6 +23,10 @@ Multi-tenant AI customer-care voice platform on Sarvam AI. FastAPI backend (`bac
   - Recorded facts override the model in `_verify`.
   - It opens at most one follow-up per conversation.
   - Optional models (IndicBERT) degrade to the LLM with a note. They never make the analysis fail.
+- **Token usage:** any new LLM call made for a conversation must record its response's `usage` with `app.llm.usage.usage_rows`.
+  - Add the rows right before the final commit, not earlier, because a tool's rollback discards pending rows.
+  - Missing counts stay `None`, never 0.
+  - Don't estimate usage that a provider doesn't report (e.g. the Sarvam voice agent's own model).
 
 ## Gotchas
 - **SQLAlchemy async:** a rollback expires ORM objects, and a later lazy load raises `MissingGreenlet`. Keep plain ids (`CallRef`) or expunged objects across commits and rollbacks.
