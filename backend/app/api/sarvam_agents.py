@@ -62,9 +62,21 @@ def effective_ids(link: SarvamAgentLink | None) -> tuple[str, str, str]:
     return tuple((v or (d or "")).strip() for v, d in zip(own, defaults, strict=True))  # type: ignore[return-value]
 
 
+def _tool_url(request: Request) -> str:
+    """The tool webhook URL to paste into Sarvam, with TOOL_NAME as a placeholder.
+
+    Sarvam calls it from the internet, so PUBLIC_BASE_URL (e.g. a tunnel or the deployed host) wins over the address
+    the dashboard happens to use, which is often localhost.
+    """
+    base = (get_settings().public_base_url or "").strip().rstrip("/")
+    if base:
+        return base + request.app.url_path_for("sarvam_tool", tool_name="TOOL_NAME")
+    return str(request.url_for("sarvam_tool", tool_name="TOOL_NAME"))
+
+
 def _link_out(link: SarvamAgentLink | None, request: Request) -> dict:
     s = get_settings()
-    tool_url = str(request.url_for("sarvam_tool", tool_name="TOOL_NAME"))
+    tool_url = _tool_url(request)
     org, ws, app = effective_ids(link)
     common = {"tool_url": tool_url, "effective": {"org_id": org, "workspace_id": ws, "app_id": app},
               "voice_configured": bool(s.sarvam_agents_api_key)}

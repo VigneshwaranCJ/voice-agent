@@ -93,6 +93,7 @@ back; never guess — use the tools." Enable the agent's languages (e.g. English
 | `SARVAM_AGENTS_APP_ID` | backend | Default agent id; normally set per agent in the dashboard instead. |
 | `SARVAM_AGENTS_SEND_CONTEXT` | backend | `true` to send business `agent_variables`. Default `false`. |
 | `SARVAM_AGENTS_BASE_URL`, `SARVAM_AGENTS_ANALYTICS_URL` | backend | Override only if Sarvam changes endpoints. |
+| `PUBLIC_BASE_URL` | backend | Public HTTPS address Sarvam can reach (deployed host or a tunnel). The *Tool URLs* in the dashboard use it; when it's empty they use the address the dashboard was opened on, which is `localhost` in local development. |
 
 Per-agent settings (stored in `sarvam_agent_links`, tenant-scoped): org/workspace/app ids, *Accept tool calls*, and the
 hashed tool token. Nothing Sarvam-specific is hard-coded.
@@ -116,7 +117,8 @@ cd backend && uv run pytest -q -p no:cacheprovider -W ignore   # or: uv run pyth
 cd backend && uv run --with pyaudio python scripts/sarvam_voice_call.py --app-id <agent id>   # mic test
 ```
 
-Tool calls from Sarvam need a public HTTPS URL, so they only reach a deployed Kural (or a tunnel).
+Tool calls from Sarvam need a public HTTPS URL, so they only reach a deployed Kural (or a tunnel). For a tunnel to
+port 8000, set `PUBLIC_BASE_URL` to the tunnel's address and restart; the dashboard's *Tool URLs* then show it.
 
 ## Catalyst AppSail assessment
 
