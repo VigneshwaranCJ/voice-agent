@@ -86,7 +86,7 @@ docker compose up --build
 | `ANALYSIS_AUTO_FOLLOW_UP` | No | The analyst opens a follow-up when a caller needs a person (default `true`) |
 | `SENTIMENT_PROVIDER` | No | `llm` (default) or `indicbert` |
 | `LLM_PRICE_INPUT_INR_PER_MILLION`, `LLM_PRICE_OUTPUT_INR_PER_MILLION` | No | Your Sarvam LLM prices; when both are set, token usage also shows a cost in rupees |
-| `SMTP_*`, `PUBLIC_BASE_URL` | No | Email alerts to business admins |
+| `SMTP_*`, `PUBLIC_BASE_URL` | No | Email alerts to business admins; `PUBLIC_BASE_URL` also sets the Sarvam tool URLs |
 | `SEED_*` | Dev only | Demo accounts |
 
 ## What works today

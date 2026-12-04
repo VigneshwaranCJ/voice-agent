@@ -300,6 +300,16 @@ async def test_env_default_ids_and_call_config(client, db, monkeypatch):
                       headers=login(client, "admin@carewell.local")).status_code == 404
 
 
+async def test_tool_url_uses_public_base_url_when_set(client, db, monkeypatch):
+    sunrise = await agent_for(db, "sunrise-realty")
+    h = login(client, "admin@sunrise.local")
+    url = lambda: client.get(f"/api/v1/agents/{sunrise.id}/sarvam", headers=h).json()["tool_url"]  # noqa: E731
+    monkeypatch.setattr(get_settings(), "public_base_url", None)
+    assert url().endswith("/api/v1/sarvam/tools/TOOL_NAME")  # falls back to the request's own address
+    monkeypatch.setattr(get_settings(), "public_base_url", " https://voice.example.test/ ")
+    assert url() == "https://voice.example.test/api/v1/sarvam/tools/TOOL_NAME"
+
+
 async def test_business_context_only_when_enabled_and_never_customer_data(client, db, monkeypatch):
     s = get_settings()
     monkeypatch.setattr(s, "sarvam_agents_api_key", "k")
