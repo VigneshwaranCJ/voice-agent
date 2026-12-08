@@ -15,8 +15,12 @@ $Out = Join-Path $Repo "deploy\catalyst-app"
 $EnvFile = Join-Path $Repo "deploy\catalyst-env.txt"
 $Utf8NoBom = New-Object System.Text.UTF8Encoding $false
 
+# Keep the AppSail app-config.json (startup command, memory) that `catalyst init` wrote into the build path.
+$SavedConfig = $null
+if (Test-Path "$Out\app-config.json") { $SavedConfig = Get-Content "$Out\app-config.json" -Raw }
 if (Test-Path $Out) { Remove-Item $Out -Recurse -Force -Confirm:$false }
 New-Item -ItemType Directory -Force $Out | Out-Null
+if ($SavedConfig) { [IO.File]::WriteAllText("$Out\app-config.json", $SavedConfig, $Utf8NoBom) }
 
 Write-Host "1/4 Dependencies (Linux x86-64, Python 3.12)"
 $Req = Join-Path $env:TEMP "kural-catalyst-requirements.txt"

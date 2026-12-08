@@ -34,7 +34,8 @@ powershell -ExecutionPolicy Bypass -File infrastructure\catalyst\build-catalyst.
 ```
 
 This creates `deploy\catalyst-app\` (the AppSail build path) and `deploy\catalyst-env.txt` (the settings to paste,
-with fresh `JWT_SECRET` and `ENCRYPTION_KEY`). Re-running keeps `catalyst-env.txt`, so secrets stay the same.
+with fresh `JWT_SECRET` and `ENCRYPTION_KEY`). Re-running keeps `catalyst-env.txt`, so secrets stay the same,
+and keeps the `app-config.json` that `catalyst init` writes into `deploy\catalyst-app\`.
 
 ## 3. Catalyst CLI and project
 
@@ -106,6 +107,33 @@ Catalyst maps **subdomains only** (not `kuralai.com` itself):
 4. Email support@zohocatalyst.com asking for the free SSL certificate for `app.kuralai.com` (they say within
    48 hours). Then click **Apply**.
 5. Add `https://app.kuralai.com` to `CORS_ORIGINS`, and set `PUBLIC_BASE_URL=https://app.kuralai.com`.
+
+## Optional: dashboard on Slate (blocked today)
+
+By default AppSail serves the dashboard next to the API, so every call is same-origin. The dashboard can instead be
+hosted on Catalyst Slate with one build-time setting, `VITE_API_BASE`. The API, `widget.js` and `sarvam-voice.js`
+stay on AppSail: the website widget and the embed snippet always point at the backend.
+
+**Blocked as of Dec 2026:** the AppSail gateway (`Server: ZGS`) answers CORS preflight (`OPTIONS`) requests itself,
+with no `Access-Control-Allow-*` headers, and never passes them to the app. The dashboard sends `Authorization` and
+`X-Tenant-ID` headers, so the browser preflights every API call and blocks it. Catalyst's own Slate guide also says
+Slate → AppSail calls are blocked. Don't switch until Zoho passes preflights through to the app. To check, this must
+return `Access-Control-Allow-Origin` with your Slate address:
+
+```powershell
+curl.exe -s -D - -o NUL -X OPTIONS -H "Origin: https://YOUR-SLATE.onslate.in" -H "Access-Control-Request-Method: GET" -H "Access-Control-Request-Headers: authorization,x-tenant-id" https://YOUR-APPSAIL-URL/api/v1/agents
+```
+
+When it does:
+
+1. Create `frontend\.env.production` (git-ignored) with `VITE_API_BASE=https://YOUR-APPSAIL-URL` (see
+   `frontend\.env.example`), then `npm --prefix frontend run build`.
+2. Link and deploy `frontend\dist` as a Slate app: `catalyst slate:link --source D:\voice-agent\frontend\dist --framework static -ni`,
+   then `catalyst deploy slate <name> -ni`. `public\_redirects` sends every route to `index.html`.
+3. In AppSail's environment variables, add the Slate address to `CORS_ORIGINS` and restart. `PUBLIC_BASE_URL` stays
+   the AppSail address, because Sarvam calls the tools there.
+4. Delete `frontend\.env.production` before the next AppSail build, or the AppSail dashboard also calls the API by
+   its full address (it still works, it's just not needed).
 
 ## Updating
 
