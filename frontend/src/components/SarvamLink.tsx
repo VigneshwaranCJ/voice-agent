@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useApi } from '../hooks/useApi'
-import { api, session } from '../services/api'
+import { API_BASE, api, session } from '../services/api'
 import type { ToolInfo, Usage } from '../types'
 import { startSarvamCall, type CallHandle, type CallStatus } from '../voice/sarvamCall'
 import { useToast } from './Toast'
@@ -69,7 +69,7 @@ export default function SarvamLink({ agentId, enabledTools, catalog }:
       if (session.tenantId) headers['X-Tenant-ID'] = session.tenantId
       handle.current = await startSarvamCall({
         ids,
-        baseUrl: `/api/v1/sarvam/runtime/${encodeURIComponent(agentId)}/`,
+        baseUrl: `${API_BASE}/api/v1/sarvam/runtime/${encodeURIComponent(agentId)}/`,
         headers,
         onStatus: (status) => {
           if (status === 'ended' || status === 'error') handle.current = null

@@ -1,3 +1,12 @@
+/**
+ * Backend address, set at build time with VITE_API_BASE (e.g. https://kural-….catalystappsail.in) when the dashboard is
+ * hosted apart from the backend, such as on Catalyst Slate. Empty (the default) means the same origin: AppSail, IIS,
+ * Docker/nginx and the Vite dev proxy all serve the API next to the dashboard.
+ */
+export const API_BASE = String(import.meta.env.VITE_API_BASE ?? '').trim().replace(/\/+$/, '')
+/** Where the backend serves its public files (widget.js, widget-demo.html). */
+export const BACKEND_ORIGIN = API_BASE || window.location.origin
+
 const TOKEN_KEY = 'vc_token'
 const TENANT_KEY = 'vc_tenant'
 
@@ -27,7 +36,7 @@ export async function api<T = unknown>(path: string,
     headers.set('Content-Type', 'application/json')
     body = JSON.stringify(json)
   }
-  const res = await fetch(`/api/v1${path}`, { ...init, headers, body })
+  const res = await fetch(`${API_BASE}/api/v1${path}`, { ...init, headers, body })
   if (res.status === 401 && !path.startsWith('/auth/login')) {
     session.token = null
     window.location.href = '/login'

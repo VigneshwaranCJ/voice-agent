@@ -6,7 +6,7 @@ import { useToast } from '../components/Toast'
 import { Badge, Empty, ErrorNote, PageHeader, SuccessNote, fmtDate } from '../components/ui'
 import { useApi } from '../hooks/useApi'
 import { useAuth } from '../hooks/useAuth'
-import { api } from '../services/api'
+import { BACKEND_ORIGIN, api } from '../services/api'
 import { LANGUAGES, type Agent, type AgentConfig, type ToolInfo } from '../types'
 
 export default function Agents() {
@@ -290,7 +290,7 @@ function ConfigHistory({ agentId, current, onRestored }: { agentId: string; curr
 /** Copy-paste snippet that puts this agent's chat on the business's own website. */
 function WidgetEmbed({ agentId, enabled }: { agentId: string; enabled: boolean }) {
   const toast = useToast()
-  const snippet = `<script src="${window.location.origin}/widget.js" data-agent="${agentId}" async></script>`
+  const snippet = `<script src="${BACKEND_ORIGIN}/widget.js" data-agent="${agentId}" async></script>`
   const copy = async () => {
     try { await navigator.clipboard.writeText(snippet); toast('Embed code copied') }
     catch { toast('Copy failed. Select the code and copy it manually.', 'error') }
@@ -310,7 +310,7 @@ function WidgetEmbed({ agentId, enabled }: { agentId: string; enabled: boolean }
       <pre className="overflow-x-auto rounded-xl bg-slate-900 p-4 font-mono text-[13px] leading-relaxed text-slate-100"><code>{snippet}</code></pre>
       <div className="mt-4 flex gap-2">
         <button className="btn" onClick={copy}>Copy code</button>
-        <a className="btn-ghost" href={`/widget-demo.html?agent=${encodeURIComponent(agentId)}`} target="_blank" rel="noreferrer">Preview</a>
+        <a className="btn-ghost" href={`${BACKEND_ORIGIN}/widget-demo.html?agent=${encodeURIComponent(agentId)}`} target="_blank" rel="noreferrer">Preview</a>
       </div>
     </div>
   )

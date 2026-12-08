@@ -14,6 +14,11 @@ npm run build        # dist/: dashboard, then dist/sarvam-voice.js (widget voice
 
 Start the backend first (see the [root README](../README.md)).
 
+The dashboard calls the API on its own origin. To host it apart from the backend (e.g. on Catalyst Slate), build with
+`VITE_API_BASE` set to the backend address (see `.env.example`). The widget embed snippet and Preview link then point at
+the backend too, since it serves `widget.js`. See [infrastructure/catalyst/README.md](../infrastructure/catalyst/README.md)
+for why this is blocked on AppSail today.
+
 ## Layout
 
 | Path | What |
