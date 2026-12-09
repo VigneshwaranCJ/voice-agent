@@ -7,7 +7,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.models import AuditLog, User
+from app.models import AuditLog, Tenant, User
 from app.security.crypto import decode_token
 
 bearer = HTTPBearer(auto_error=False)
@@ -46,6 +46,9 @@ async def get_principal(
     if not user or not user.is_active:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Session is no longer valid. Please sign in again.")
     role, home = user.role, user.tenant_id
+    # A disabled business is locked out at once too, not only at its next login.
+    if home and not await tenant_active(db, home):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This business is disabled")
     if role == "platform_admin":
         effective = x_tenant_id  # may be None for cross-tenant platform endpoints
     else:
@@ -53,6 +56,12 @@ async def get_principal(
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Cross-tenant access denied")
         effective = home
     return Principal(user_id=claims["sub"], role=role, home_tenant_id=home, tenant_id=effective)
+
+
+async def tenant_active(db: AsyncSession, tenant_id: str | None) -> bool:
+    """True if the business exists and isn't disabled."""
+    t = await db.get(Tenant, tenant_id) if tenant_id else None
+    return bool(t and t.is_active)
 
 
 def require_role(min_role: str):

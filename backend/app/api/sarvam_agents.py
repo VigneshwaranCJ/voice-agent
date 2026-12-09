@@ -22,13 +22,14 @@ import httpx
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.analysis.agent import analyse_conversation
 from app.context.manager import load_agent_bundle
 from app.context.state import ConversationState
 from app.core.config import get_settings
-from app.core.deps import DB, Principal, audit, tenant_admin_scope, tenant_scope
+from app.core.deps import DB, Principal, audit, tenant_active, tenant_admin_scope, tenant_scope
 from app.core.logging import log
 from app.core.timeutil import as_utc
 from app.llm.usage import conversation_usage
@@ -146,7 +147,7 @@ async def _link_from_token(db: AsyncSession, authorization: str | None) -> Sarva
         raise HTTPException(401, "Missing tool token")
     link = (await db.execute(select(SarvamAgentLink).where(
         SarvamAgentLink.tool_token_hash == hash_token(token)))).scalar_one_or_none()
-    if not link or not link.enabled:
+    if not link or not link.enabled or not await tenant_active(db, link.tenant_id):
         raise HTTPException(401, "Invalid or disabled tool token")
     return link
 
@@ -173,7 +174,18 @@ async def _conversation_for(db: AsyncSession, link: SarvamAgentLink, interaction
             if existing.tenant_id != link.tenant_id or existing.agent_id != link.agent_id:
                 raise HTTPException(409, "Interaction belongs to another agent")
             return conv_id
-    db.add(Conversation(id=conv_id, tenant_id=link.tenant_id, agent_id=link.agent_id, channel=CHANNEL))
+    tenant_id, agent_id = link.tenant_id, link.agent_id
+    db.add(Conversation(id=conv_id, tenant_id=tenant_id, agent_id=agent_id, channel=CHANNEL))
+    try:
+        await db.flush()  # the conversation first: if another request just created it, stop here
+    except IntegrityError:
+        # Two tool calls of one call arrived together and the other created it. Same id, so use theirs.
+        await db.rollback()
+        await db.refresh(link)  # the rollback expired it, and callers keep using it
+        existing = await db.get(Conversation, conv_id)
+        if not existing or existing.tenant_id != tenant_id or existing.agent_id != agent_id:
+            raise HTTPException(409, "Interaction belongs to another agent") from None
+        return conv_id
     if interaction_id:
         db.add(CallSession(tenant_id=link.tenant_id, conversation_id=conv_id, agent_id=link.agent_id, channel=CHANNEL,
                            external_ref=interaction_id, answered_at=datetime.now(UTC)))

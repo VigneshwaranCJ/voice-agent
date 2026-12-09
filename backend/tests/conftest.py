@@ -18,6 +18,8 @@ os.environ.update({
     # No prices by default, so costs are "not configured" unless a test sets them.
     "LLM_PRICE_INPUT_INR_PER_MILLION": "",
     "LLM_PRICE_OUTPUT_INR_PER_MILLION": "",
+    # No background sweeper in tests; they call close_idle_conversations directly.
+    "CONVERSATION_IDLE_MINUTES": "0",
     # Seeded logins are fixed for tests, whatever the developer's .env says.
     "SEED_ADMIN_EMAIL": "admin@platform.local",
     "SEED_ADMIN_PASSWORD": "ChangeMe-Admin-123",
@@ -84,7 +86,10 @@ def tool_results(messages: list[dict]) -> list[dict]:
 
 @pytest.fixture(autouse=True)
 async def fresh_db():
+    from app.api.auth import _failures
     from app.knowledge.retrieval import clear_cache
+
+    _failures.clear()  # failed sign-ins are counted per process
 
     clear_cache()
     async with engine.begin() as conn:

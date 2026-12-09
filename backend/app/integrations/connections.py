@@ -5,9 +5,51 @@ parameterised, read-only queries through these adapters.
 """
 
 import asyncio
+import ipaddress
+import socket
 from typing import Protocol
+from urllib.parse import urlsplit
 
 import httpx
+
+from app.core.config import get_settings
+
+
+class BlockedHost(ValueError):
+    pass
+
+
+async def check_host(host: str | None) -> None:
+    """Refuse hosts that resolve to this server or its private network, outside development.
+
+    A business admin chooses the address, and the test runs from our server: without this check it could reach the
+    cloud metadata service (169.254.169.254), localhost-only admin ports or other tenants' internal services.
+    ALLOW_PRIVATE_INTEGRATION_HOSTS=true allows private addresses (on-premise installs whose databases are internal).
+    """
+    s = get_settings()
+    if not s.is_production:
+        return
+    if not host:
+        raise BlockedHost("Missing host")
+    try:
+        infos = await asyncio.to_thread(socket.getaddrinfo, host, None)
+    except OSError:
+        raise BlockedHost(f"Can't resolve {host}") from None
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip.is_reserved:
+            raise BlockedHost("That address belongs to the server itself and can't be used")
+        if ip.is_private and not s.allow_private_integration_hosts:
+            raise BlockedHost("Private network addresses aren't allowed (set ALLOW_PRIVATE_INTEGRATION_HOSTS on "
+                              "self-hosted installs)")
+
+
+async def _guarded(host: str | None, test) -> tuple[bool, str]:
+    try:
+        await check_host(host)
+    except BlockedHost as e:
+        return False, str(e)
+    return await test()
 
 
 class ConnectionAdapter(Protocol):
@@ -20,6 +62,9 @@ class PostgresAdapter:
             f"postgresql://{cfg['user']}:{cfg['password']}@{cfg['host']}:{cfg.get('port', 5432)}/{cfg['database']}")
 
     async def test(self) -> tuple[bool, str]:
+        return await _guarded(urlsplit(self.dsn).hostname, self._test)
+
+    async def _test(self) -> tuple[bool, str]:
         import asyncpg
 
         try:
@@ -36,6 +81,9 @@ class MySQLAdapter:
         self.cfg = cfg
 
     async def test(self) -> tuple[bool, str]:
+        return await _guarded(self.cfg.get("host"), self._test)
+
+    async def _test(self) -> tuple[bool, str]:
         try:
             import aiomysql  # optional dependency
         except ImportError:
@@ -59,8 +107,12 @@ class RestApiAdapter:
             self.headers[cfg.get("api_key_header", "Authorization")] = cfg["api_key"]
 
     async def test(self) -> tuple[bool, str]:
+        return await _guarded(urlsplit(self.base_url).hostname, self._test)
+
+    async def _test(self) -> tuple[bool, str]:
         try:
-            async with httpx.AsyncClient(timeout=8) as c:
+            # No redirects: a public URL must not bounce the request to an internal address.
+            async with httpx.AsyncClient(timeout=8, follow_redirects=False) as c:
                 r = await c.get(f"{self.base_url}{self.health_path}", headers=self.headers)
             return r.status_code < 400, f"HTTP {r.status_code}"
         except Exception as e:

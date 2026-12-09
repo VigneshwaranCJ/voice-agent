@@ -195,7 +195,7 @@ async def list_appointments(p: Principal = Depends(tenant_scope), db: AsyncSessi
 
 
 @router.get("/analytics/overview")
-async def analytics_overview(days: int = Query(30, le=365), p: Principal = Depends(tenant_scope), db: AsyncSession = DB):
+async def analytics_overview(days: int = Query(30, ge=1, le=365), p: Principal = Depends(tenant_scope), db: AsyncSession = DB):
     since = datetime.now(UTC) - timedelta(days=days)
     t = p.tenant_id
     conv_base = select(Conversation).where(Conversation.tenant_id == t, Conversation.created_at >= since).subquery()

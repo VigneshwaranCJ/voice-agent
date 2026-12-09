@@ -64,6 +64,10 @@ class Settings(BaseSettings):
     # Analytics API (same key): transcripts of finished calls, saved under Calls.
     sarvam_agents_analytics_url: str = "https://apps.sarvam.ai/api/analytics/v1"
 
+    # Business database / API connections: in production their "Test connection" refuses private network addresses
+    # (and always the server itself). Self-hosted installs whose business databases are internal can allow them.
+    allow_private_integration_hosts: bool = False
+
     # Post-call analyst agent: opens a follow-up in the team's queue when it finds a caller needs a person.
     analysis_auto_follow_up: bool = True
     # Who judges caller sentiment: "llm" (the Sarvam model, as part of the analysis) or "indicbert" (local
@@ -77,6 +81,11 @@ class Settings(BaseSettings):
     # show; unset, the dashboard shows tokens only ("cost not configured"). Nothing is assumed.
     llm_price_input_inr_per_million: float | None = Field(default=None, ge=0)
     llm_price_output_inr_per_million: float | None = Field(default=None, ge=0)
+
+    # Close chats nobody ended (visitor closed the tab, server restarted) after this many idle minutes, then analyse
+    # them. Voice calls with no saved transcript get it fetched from Sarvam. 0 turns the sweeper off.
+    conversation_idle_minutes: int = Field(default=30, ge=0)
+    idle_sweep_interval_seconds: int = Field(default=300, ge=30)
 
     # Engine limits
     llm_timeout_seconds: float = 20.0

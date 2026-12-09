@@ -3,8 +3,6 @@
 Voice calls run on hosted Sarvam Voice Agents; their records are created in app/api/sarvam_agents.py.
 """
 
-from datetime import UTC, datetime
-
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,14 +26,19 @@ async def start_conversation(db: AsyncSession, bundle: AgentBundle, channel: str
     return state
 
 
-async def end_conversation(db: AsyncSession, state: ConversationState, reason: str = "ended_by_user") -> None:
+async def end_conversation(db: AsyncSession, state: ConversationState, reason: str = "ended_by_user") -> bool:
+    """End a live conversation and analyse it. Returns False if it was already ended (here or by another server)."""
+    from app.orchestration.idle import claim
+
     if state.ended:
-        return
+        return False
     state.ended = True
+    if not await claim(db, state.tenant_id, state.conversation_id):
+        await db.rollback()
+        await get_state_store().delete(state.conversation_id)
+        return False
     conv = (await db.execute(select(Conversation).where(
         Conversation.tenant_id == state.tenant_id, Conversation.id == state.conversation_id))).scalar_one()
-    now = datetime.now(UTC)
-    conv.ended_at = now
     conv.language = state.language
     conv.languages_used = state.languages_used
     conv.intents = state.intents
@@ -55,3 +58,4 @@ async def end_conversation(db: AsyncSession, state: ConversationState, reason: s
     await get_state_store().delete(state.conversation_id)
     # Post-call analyst: summary, sentiment, outcome, follow-ups. Best-effort; its row records any failure.
     await analyse_conversation(db, state.tenant_id, state.conversation_id)
+    return True

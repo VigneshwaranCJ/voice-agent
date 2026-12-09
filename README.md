@@ -83,6 +83,7 @@ docker compose up --build
 | `DATABASE_URL` | No | SQLite by default; `postgresql+asyncpg://…` for Postgres |
 | `REDIS_URL` | No | Live conversation state (in-process if unset) |
 | `JWT_SECRET`, `ENCRYPTION_KEY` | Outside dev | Token signing; Fernet key for stored integration credentials |
+| `CONVERSATION_IDLE_MINUTES` | No | Chats nobody ended (tab closed, server restarted) are closed and analysed after this many idle minutes (default `30`, `0` = off) |
 | `ANALYSIS_AUTO_FOLLOW_UP` | No | The analyst opens a follow-up when a caller needs a person (default `true`) |
 | `SENTIMENT_PROVIDER` | No | `llm` (default) or `indicbert` |
 | `LLM_PRICE_INPUT_INR_PER_MILLION`, `LLM_PRICE_OUTPUT_INR_PER_MILLION` | No | Your Sarvam LLM prices; when both are set, token usage also shows a cost in rupees |

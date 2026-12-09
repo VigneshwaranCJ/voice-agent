@@ -1,3 +1,4 @@
+import time
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -11,6 +12,25 @@ from app.security.crypto import create_access_token, hash_password, verify_passw
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
+# Failed sign-ins per email and per client address, in-process. The general rate limit alone would still allow
+# about 170,000 password guesses a day from one address.
+MAX_FAILURES = 10
+FAILURE_WINDOW = 15 * 60  # seconds
+_failures: dict[str, list[float]] = {}
+
+
+def _recent(key: str, now: float) -> list[float]:
+    times = [t for t in _failures.get(key, []) if now - t < FAILURE_WINDOW]
+    if times:
+        _failures[key] = times
+    else:
+        _failures.pop(key, None)
+    return times
+
+
+def _login_keys(email: str, request: Request) -> list[str]:
+    return [f"email:{email}", f"ip:{request.client.host if request.client else 'anon'}"]
+
 
 def _user_dict(u: User, tenant: Tenant | None) -> dict:
     return {"id": u.id, "email": u.email, "full_name": u.full_name, "role": u.role, "tenant_id": u.tenant_id,
@@ -19,9 +39,19 @@ def _user_dict(u: User, tenant: Tenant | None) -> dict:
 
 @router.post("/login", response_model=TokenOut)
 async def login(body: LoginIn, request: Request, db: AsyncSession = DB):
-    u = (await db.execute(select(User).where(User.email == body.email.lower()))).scalar_one_or_none()
+    email = body.email.strip().lower()
+    keys, now = _login_keys(email, request), time.monotonic()
+    if any(len(_recent(k, now)) >= MAX_FAILURES for k in keys):
+        raise HTTPException(429, "Too many failed sign-ins. Try again in 15 minutes.", headers={"Retry-After": "900"})
+    u = (await db.execute(select(User).where(User.email == email))).scalar_one_or_none()
     if not u or not u.is_active or not verify_password(body.password, u.password_hash):
+        for k in keys:
+            _failures.setdefault(k, []).append(now)
+        if len(_failures) > 10_000:  # bound memory under a spray of random emails
+            for k in list(_failures)[:5_000]:
+                _failures.pop(k, None)
         raise HTTPException(401, "Invalid email or password")
+    _failures.pop(keys[0], None)  # a correct password clears that account's count
     tenant = await db.get(Tenant, u.tenant_id) if u.tenant_id else None
     if tenant and not tenant.is_active:
         raise HTTPException(403, "Tenant is disabled")

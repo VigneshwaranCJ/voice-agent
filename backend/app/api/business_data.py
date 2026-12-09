@@ -1,14 +1,15 @@
 """Business data the agents read (industry tables). Tenant-scoped CRUD for the dashboard."""
 
 from datetime import UTC, datetime, timedelta
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import DB, Principal, tenant_admin_scope, tenant_scope
+from app.core.timeutil import as_utc
 from app.industries.healthcare.models import Department, Doctor, DoctorSlot
 from app.industries.real_estate.models import Property, SalesExecutive
 
@@ -30,6 +31,12 @@ class PropertyIn(BaseModel):
     units_available: int = 0
     possession: str = ""
     description: str = ""
+
+    @model_validator(mode="after")
+    def _price_order(self):
+        if self.price_max < self.price_min:
+            raise ValueError("price_max must be at least price_min")
+        return self
 
 
 def _row(obj, fields: list[str]) -> dict:
@@ -118,6 +125,16 @@ class SlotGenIn(BaseModel):
     minutes: int = Field(default=20, ge=5, le=120)
     timezone: str = "Asia/Kolkata"
 
+    @model_validator(mode="after")
+    def _check(self):
+        if self.end_hour <= self.start_hour:
+            raise ValueError("end_hour must be after start_hour")
+        try:
+            ZoneInfo(self.timezone)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError(f"Unknown timezone {self.timezone!r}") from None
+        return self
+
 
 @router.post("/doctors/{doctor_id}/slots/generate")
 async def generate_slots(doctor_id: str, body: SlotGenIn, p: Principal = Depends(tenant_admin_scope),
@@ -125,25 +142,35 @@ async def generate_slots(doctor_id: str, body: SlotGenIn, p: Principal = Depends
     d = (await db.execute(select(Doctor).where(Doctor.tenant_id == p.tenant_id, Doctor.id == doctor_id))).unique().scalar_one_or_none()
     if not d:
         raise HTTPException(404, "Doctor not found")
-    n = add_slots(db, p.tenant_id, d.id, body.days, body.start_hour, body.end_hour, body.minutes, body.timezone)
+    existing = (await db.execute(select(DoctorSlot.starts_at).where(
+        DoctorSlot.tenant_id == p.tenant_id, DoctorSlot.doctor_id == d.id,
+        DoctorSlot.starts_at >= datetime.now(UTC) - timedelta(days=1)))).scalars().all()
+    n = add_slots(db, p.tenant_id, d.id, body.days, body.start_hour, body.end_hour, body.minutes, body.timezone,
+                  existing=existing)
     await db.commit()
     return {"created": n}
 
 
 def add_slots(db: AsyncSession, tenant_id: str, doctor_id: str, days: int, start_hour: int, end_hour: int,
-              minutes: int, tz: str = "Asia/Kolkata", skip_sunday: bool = True) -> int:
+              minutes: int, tz: str = "Asia/Kolkata", skip_sunday: bool = True, existing=()) -> int:
+    """Add free slots for the next `days` days. Times already in `existing` (UTC starts) are skipped, so generating
+    again doesn't create duplicate slots. Returns how many were added."""
     zone = ZoneInfo(tz)
     today = datetime.now(zone).date()
+    taken = {as_utc(t).replace(microsecond=0) for t in existing}
     n = 0
     for i in range(days):
         day = today + timedelta(days=i)
         if skip_sunday and day.weekday() == 6:
             continue
-        t = datetime(day.year, day.month, day.day, start_hour, tzinfo=zone)
-        end = datetime(day.year, day.month, day.day, end_hour % 24, tzinfo=zone)
+        midnight = datetime(day.year, day.month, day.day, tzinfo=zone)
+        # Offsets from midnight, so end_hour=24 means the end of the day (24 % 24 would be midnight, i.e. no slots).
+        t, end = midnight + timedelta(hours=start_hour), midnight + timedelta(hours=end_hour)
         while t + timedelta(minutes=minutes) <= end:
-            db.add(DoctorSlot(tenant_id=tenant_id, doctor_id=doctor_id, starts_at=t.astimezone(UTC),
-                              ends_at=(t + timedelta(minutes=minutes)).astimezone(UTC)))
+            starts = t.astimezone(UTC)
+            if starts not in taken:
+                db.add(DoctorSlot(tenant_id=tenant_id, doctor_id=doctor_id, starts_at=starts,
+                                  ends_at=(t + timedelta(minutes=minutes)).astimezone(UTC)))
+                n += 1
             t += timedelta(minutes=minutes)
-            n += 1
     return n
