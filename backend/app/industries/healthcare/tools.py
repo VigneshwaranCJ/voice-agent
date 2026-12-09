@@ -7,7 +7,9 @@ from sqlalchemy import func, or_, select
 from app.core.timeutil import as_utc, local_str
 from app.industries.healthcare.models import Department, Doctor, DoctorSlot
 from app.models import Appointment
-from app.tools.common import IdentifyCustomerArgs, TransferArgs, create_escalation, identify_customer, normalize_phone
+from app.tools.common import (
+    TRANSFER_REASONS, IdentifyCustomerArgs, TransferArgs, create_escalation, identify_customer, normalize_phone,
+)
 from app.tools.registry import ToolContext, tool
 
 IND = "healthcare"
@@ -147,8 +149,10 @@ async def book_appointment(ctx: ToolContext, a: BookArgs) -> dict:
 
 async def _find_appt(ctx: ToolContext, appointment_id: str | None, phone: str) -> Appointment | None:
     """Authorization: the caller must supply the phone number the booking was made with."""
+    # Only upcoming bookings: a past appointment can't be cancelled or moved.
     q = select(Appointment).where(Appointment.tenant_id == ctx.tenant_id, Appointment.contact_phone == phone,
-                                  Appointment.status == "booked", Appointment.kind == "doctor_consultation")
+                                  Appointment.status == "booked", Appointment.kind == "doctor_consultation",
+                                  Appointment.starts_at >= datetime.now(UTC))
     if appointment_id:
         q = q.where(Appointment.id == appointment_id)
     return (await ctx.db.execute(q.order_by(Appointment.starts_at))).scalars().first()
@@ -190,7 +194,7 @@ async def reschedule_appointment(ctx: ToolContext, a: RescheduleArgs) -> dict:
     if not appt:
         return {"ok": False, "error": "No matching booked appointment for that number."}
     new = (await ctx.db.execute(select(DoctorSlot).where(
-        DoctorSlot.tenant_id == ctx.tenant_id, DoctorSlot.id == a.new_slot_id))).scalar_one_or_none()
+        DoctorSlot.tenant_id == ctx.tenant_id, DoctorSlot.id == a.new_slot_id).with_for_update())).scalar_one_or_none()
     if not new or new.is_booked or as_utc(new.starts_at) < datetime.now(UTC):
         return {"ok": False, "error": "The new slot is not available."}
     old = (await ctx.db.execute(select(DoctorSlot).where(
@@ -206,8 +210,9 @@ async def reschedule_appointment(ctx: ToolContext, a: RescheduleArgs) -> dict:
 @tool("transfer_to_hospital_staff", "Transfer the caller to hospital staff (front desk, a department, or emergency).",
       TransferArgs, industry=IND, is_write=True)
 async def transfer_to_hospital_staff(ctx: ToolContext, a: TransferArgs) -> dict:
-    priority = "critical" if a.reason == "emergency" else "normal"
-    rec = await create_escalation(ctx, a.reason, a.summary, priority, a.department or "front_desk")
+    reason = a.reason if a.reason in TRANSFER_REASONS else "unresolved"
+    priority = "critical" if reason == "emergency" else "high" if reason == "distress" else "normal"
+    rec = await create_escalation(ctx, reason, a.summary, priority, a.department or "front_desk")
     return {"ok": True, "escalation_id": rec.id, "message": "Hospital staff notified."}
 
 

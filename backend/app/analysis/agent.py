@@ -334,8 +334,18 @@ def _apply_local(row: ConversationAnalysis, local: CallSentiment) -> None:
 
 
 async def analyse_conversation(db: AsyncSession, tenant_id: str, conversation_id: str, llm=None) -> ConversationAnalysis | None:
-    """Run the analyst on one conversation and store the result. Never raises for model trouble: the row's
-    ``status`` says what happened. Returns None only if the conversation isn't this tenant's."""
+    """Run the analyst on one conversation and store the result. Never raises: model trouble is recorded in the row's
+    ``status``, and anything else (e.g. a database error) is logged and gives None, because the conversation itself
+    is already saved and ending it must not fail. Also None if the conversation isn't this tenant's."""
+    try:
+        return await _analyse(db, tenant_id, conversation_id, llm)
+    except Exception as e:
+        await db.rollback()
+        log.exception("analysis_crashed", conversation=conversation_id, error=type(e).__name__)
+        return None
+
+
+async def _analyse(db: AsyncSession, tenant_id: str, conversation_id: str, llm=None) -> ConversationAnalysis | None:
     ev = await Evidence.load(db, tenant_id, conversation_id)
     if not ev:
         return None

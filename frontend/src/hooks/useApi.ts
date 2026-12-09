@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../services/api'
 import { useAuth } from './useAuth'
 
@@ -8,17 +8,22 @@ export function useApi<T>(path: string | null) {
   const [data, setData] = useState<T | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  // Only the latest request may set state: after switching business (or page), a slower reply for the previous one
+  // must not overwrite the new data.
+  const latest = useRef(0)
 
   const reload = useCallback(async () => {
     if (!path) return
+    const id = ++latest.current
     setLoading(true)
     setError(null)
     try {
-      setData(await api<T>(path))
+      const result = await api<T>(path)
+      if (id === latest.current) setData(result)
     } catch (e) {
-      setError((e as Error).message)
+      if (id === latest.current) setError((e as Error).message)
     } finally {
-      setLoading(false)
+      if (id === latest.current) setLoading(false)
     }
   }, [path])
 

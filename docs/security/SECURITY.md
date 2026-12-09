@@ -14,6 +14,10 @@
   - `tenant_admin`: manages its own tenant.
   - `tenant_agent`: read access and the test console.
 - A non-platform user who sends an `X-Tenant-ID` header for another tenant gets **403**.
+- A **disabled business** (`tenants.is_active = false`) is locked out at once: its users' existing sessions get 403, its
+  website widget stops working, and its Sarvam tool tokens are refused. Logins were already refused.
+- **Sign-in throttling:** after 10 wrong passwords in 15 minutes for one email, or from one client address, sign-in
+  answers 429 for the rest of that window. The count is per process.
 
 ### Voice and widget credentials
 Voice runs on hosted Sarvam Voice Agents. Audio flows between the browser and Sarvam, so no voice WebSocket reaches this platform. (The in-house voice WebSocket and its tickets were removed on 2026-11-20.) **Login JWTs never go in a URL.**
@@ -83,6 +87,11 @@ Voice runs on hosted Sarvam Voice Agents. Audio flows between the browser and Sa
   - For multi-replica deploys, use Redis or a gateway limiter.
 - Tool calls have a timeout (`tool_timeout_seconds`), are validated with Pydantic, and are written to the audit table (`tool_executions`).
 - Admin changes are written to `audit_logs`.
+- **Business database / API "Test connection"** runs from the server to an address the business admin types. In
+  production it refuses the server itself (loopback, link-local such as the cloud metadata service `169.254.169.254`,
+  unspecified and reserved addresses) and private networks. REST tests don't follow redirects. Self-hosted installs
+  whose business databases are on an internal network can set `ALLOW_PRIVATE_INTEGRATION_HOSTS=true`; the server
+  itself and link-local addresses stay refused.
 
 ## Reporting
 Report security problems privately to the maintainers. Don't open a public issue.

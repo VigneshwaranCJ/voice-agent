@@ -15,6 +15,8 @@ Multi-tenant AI customer-care voice platform on Sarvam AI. FastAPI backend (`bac
 - **Tenant isolation everywhere.** Every query filters by `tenant_id` from the principal or `ToolContext`, never from request bodies or LLM arguments. Add an isolation test for every new data path.
 - **The engine stays industry-agnostic.** Industry logic lives in `app/industries/<name>/` (module, tools, models). The engine only sees the `IndustryModule` interface.
 - **Tools** are registered with `@tool(...)` and Pydantic params. Writes that change bookings use `requires_confirmation=True`, which runs only after the *caller's* explicit yes.
+- **Server-side connections to admin-typed addresses** (integration tests, future query tools) go through `check_host` in `app/integrations/connections.py`, which refuses internal addresses in production.
+- **A disabled tenant is locked out everywhere:** check `tenant_active` on any new public or token-authenticated route.
 - **No PII without verification.** A phone number identifies; it doesn't verify. Never return stored customer data to the model on a phone match alone.
 - **Voice runs only on hosted Sarvam Voice Agents.** Their tool calls authenticate with a per-agent tool token (hashed); tenant and agent come from it. Never put a login JWT in a URL.
 - Emergency and other guard regexes must be word-bounded for Latin script.
@@ -38,6 +40,7 @@ Multi-tenant AI customer-care voice platform on Sarvam AI. FastAPI backend (`bac
 - **`uv run` without `--extra sentiment`** uninstalls onnxruntime and tokenizers from the venv, because it syncs to the default set.
 - **Windows Smart App Control** on this machine blocks PyTorch DLLs and sometimes regenerated venv launchers (`pytest.exe`). Use `uv run python -m pytest`. Run anything that needs torch (the IndicBERT ONNX export) in WSL or Docker. Don't try to work around the policy.
 - **IndicBERT has no neutral class.** Only scores with |p(pos) − p(neg)| ≥ 0.9 count; plain requests are noise. Don't lower `CONFIDENT` without checking real transcripts.
+- **Ending a conversation** goes through `claim()` in `app/orchestration/idle.py` (atomic `active → ended_at`). Use `end_conversation` or `close_conversation`; don't set `ended_at` by hand, or the idle sweeper and End chat can both analyse it.
 - **Long requests:** ending a conversation or saving a transcript waits for the analyst, which makes up to 3 LLM attempts. Keep that in mind for hosts with request timeouts (Catalyst AppSail: 30 s).
 
 ## Docs

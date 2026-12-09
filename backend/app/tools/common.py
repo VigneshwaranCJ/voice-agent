@@ -122,8 +122,19 @@ class TransferArgs(BaseModel):
     department: str | None = None
 
 
+TRANSFER_REASONS = {"customer_request", "unresolved", "policy", "verification", "distress", "emergency"}
+
+
 async def create_escalation(ctx: ToolContext, reason: str, summary: str, priority: str = "normal",
                             department: str | None = None) -> EscalationRecord:
+    # The model sometimes calls a transfer tool twice in one call: reuse the open escalation for the same reason
+    # instead of opening (and emailing) a duplicate. A different reason, e.g. an emergency, still opens its own.
+    existing = (await ctx.db.execute(select(EscalationRecord).where(
+        EscalationRecord.tenant_id == ctx.tenant_id, EscalationRecord.conversation_id == ctx.conversation_id,
+        EscalationRecord.reason == reason, EscalationRecord.status.in_(("open", "assigned"))))).scalars().first()
+    if existing:
+        ctx.state.escalated, ctx.state.escalation_reason = True, reason
+        return existing
     rec = EscalationRecord(
         tenant_id=ctx.tenant_id, conversation_id=ctx.conversation_id, reason=reason, priority=priority,
         summary=summary, context={"collected": ctx.state.collected, "language": ctx.state.language,
@@ -142,8 +153,7 @@ async def create_escalation(ctx: ToolContext, reason: str, summary: str, priorit
 @tool("transfer_to_human", "Hand the call to a human executive. Use when the caller asks for a person, you "
       "cannot resolve the issue, policy requires approval, or the caller is distressed.", TransferArgs, is_write=True)
 async def transfer_to_human(ctx: ToolContext, args: TransferArgs) -> dict:
-    reason = args.reason if args.reason in {
-        "customer_request", "unresolved", "policy", "verification", "distress", "emergency"} else "unresolved"
+    reason = args.reason if args.reason in TRANSFER_REASONS else "unresolved"
     priority = "critical" if reason == "emergency" else "high" if reason == "distress" else "normal"
     rec = await create_escalation(ctx, reason, args.summary, priority, args.department)
     return {"ok": True, "escalation_id": rec.id,

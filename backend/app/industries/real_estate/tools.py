@@ -60,13 +60,15 @@ class PropertyIdArgs(BaseModel):
 
 
 async def _get(ctx: ToolContext, pid: str) -> Property | None:
+    # Only published properties, the same ones search_properties offers: an unpublished listing stays private.
     p = (await ctx.db.execute(select(Property).where(
-        Property.tenant_id == ctx.tenant_id, Property.id == pid))).scalar_one_or_none()
+        Property.tenant_id == ctx.tenant_id, Property.is_published.is_(True), Property.id == pid))).scalar_one_or_none()
     if p or not pid.strip():
         return p
     # LLMs sometimes pass the property name instead of the id; accept an unambiguous name match.
     matches = (await ctx.db.execute(select(Property).where(
-        Property.tenant_id == ctx.tenant_id, func.lower(Property.name).contains(pid.lower().strip())))).scalars().all()
+        Property.tenant_id == ctx.tenant_id, Property.is_published.is_(True),
+        func.lower(Property.name).contains(pid.lower().strip())))).scalars().all()
     return matches[0] if len(matches) == 1 else None
 
 
@@ -174,7 +176,10 @@ async def assign_sales_executive(ctx: ToolContext, a: AssignArgs) -> dict:
     if not exe:
         return {"ok": False, "error": "No sales executive configured."}
     if a.lead_id:
-        lead = (await ctx.db.execute(select(Lead).where(Lead.tenant_id == ctx.tenant_id, Lead.id == a.lead_id))).scalar_one_or_none()
+        # Only a lead captured in this conversation: the model must not reassign the business's other leads.
+        lead = (await ctx.db.execute(select(Lead).where(
+            Lead.tenant_id == ctx.tenant_id, Lead.conversation_id == ctx.conversation_id,
+            Lead.id == a.lead_id))).scalar_one_or_none()
         if lead:
             lead.assigned_to = exe.name
             await ctx.db.commit()

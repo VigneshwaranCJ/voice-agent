@@ -20,6 +20,21 @@ settings = get_settings()
 configure_logging(settings.log_level, json=settings.environment != "development")
 
 
+async def _idle_sweeper() -> None:
+    """Every few minutes, close conversations nobody ended (see app/orchestration/idle.py). The first sweep runs a
+    minute after startup, so chats left open by a restart are closed too."""
+    from app.orchestration.idle import close_idle_conversations
+
+    await asyncio.sleep(60)
+    while True:
+        try:
+            async with SessionLocal() as db:
+                await close_idle_conversations(db, settings.conversation_idle_minutes)
+        except Exception as e:  # never let the sweeper die
+            log.warning("idle_sweep_failed", error=type(e).__name__)
+        await asyncio.sleep(settings.idle_sweep_interval_seconds)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     if settings.is_production:
@@ -42,8 +57,11 @@ async def lifespan(_: FastAPI):
     from app.analysis.sentiment import warm_up
 
     warm_task = asyncio.create_task(warm_up())
+    sweep_task = asyncio.create_task(_idle_sweeper()) if settings.conversation_idle_minutes > 0 else None
     yield
     warm_task.cancel()
+    if sweep_task:
+        sweep_task.cancel()
     from app.sarvam.client import get_sarvam
 
     await get_sarvam().aclose()

@@ -100,6 +100,12 @@ It never raises for model trouble. The row's `status` (`done`, `failed`, `not_co
    4. The reply.
 3. Escalations (human request, emergency, distress, repeated failure) write an `escalation_records` row with a summary.
 4. `end_conversation` sets the status (`completed`, `escalated` or `abandoned`), then runs the post-call analyst.
+5. **Nobody ended it?** The idle sweeper (`app/orchestration/idle.py`, every 5 minutes, first run a minute after startup) handles chats that went quiet for `CONVERSATION_IDLE_MINUTES` (default 30), for example when a visitor closed the tab:
+   - If the live state still exists, it ends the chat normally.
+   - If the state was lost (a restart, or a Redis expiry), it rebuilds the outcome from the stored messages and escalations.
+   - The analyst then runs either way.
+   - Voice calls whose transcript was never saved get it fetched from Sarvam. With still none after 24 hours, they're closed as abandoned (`end_reason = no_transcript`).
+   - Ending is claimed atomically (`status = active AND ended_at IS NULL`), so a double click or two servers can't end and analyse a conversation twice.
 
 **Voice** (Sarvam Voice Agents):
 1. The browser asks the session route for a signed URL. The route adds `SARVAM_AGENTS_API_KEY` server-side.

@@ -14,10 +14,11 @@ from app.context.manager import load_agent_bundle
 from app.context.state import get_state_store
 from app.core.config import get_settings
 from app.llm.sarvam import SarvamLLM, get_llm
-from app.core.deps import DB, Principal, audit, tenant_scope
+from app.core.deps import DB, Principal, audit, tenant_active, tenant_scope
 from app.models import Agent, Conversation
 from app.orchestration.engine import AgentEngine, greeting_for
 from app.llm.usage import conversation_usage
+from app.orchestration.idle import TEXT_CHANNELS, close_conversation
 from app.orchestration.lifecycle import end_conversation, start_conversation
 from app.schemas.api import ChatIn, ChatOut, RatingIn
 from app.security.crypto import create_access_token, decode_token
@@ -32,7 +33,7 @@ router = APIRouter(tags=["chat"])
 async def widget_session(agent_id: str, db: AsyncSession = DB):
     """Short-lived token for the website widget. Only for agents with public_widget_enabled."""
     a = (await db.execute(select(Agent).where(Agent.id == agent_id, Agent.is_active.is_(True)))).unique().scalar_one_or_none()
-    if not a or not a.public_widget_enabled:
+    if not a or not a.public_widget_enabled or not await tenant_active(db, a.tenant_id):
         raise HTTPException(404, "Agent not available")
     token = create_access_token(user_id=f"widget:{agent_id}", tenant_id=a.tenant_id, role="widget",
                                 extra={"kind": "widget", "aid": agent_id}, expires_minutes=15)
@@ -55,7 +56,7 @@ async def widget_agent_for_token(db: AsyncSession, token: str | None) -> Agent:
         raise HTTPException(401, "Not a widget session")
     a = (await db.execute(select(Agent).where(Agent.id == c.get("aid"), Agent.tenant_id == c.get("tid"),
                                               Agent.is_active.is_(True)))).unique().scalar_one_or_none()
-    if not a or not a.public_widget_enabled:
+    if not a or not a.public_widget_enabled or not await tenant_active(db, a.tenant_id):
         raise HTTPException(404, "Agent not available")
     return a
 
@@ -98,10 +99,18 @@ async def widget_chat_end(conv_id: str, request: Request, authorization: str | N
     data = await _widget_body(request)
     a = await widget_agent_for_token(db, authorization or data.get("token"))
     state = await get_state_store().get(conv_id)
-    if not state or state.tenant_id != a.tenant_id or state.agent_id != a.id:
-        return {"ok": True, "already_ended": True}  # nothing to close (or not this widget's chat)
-    await end_conversation(db, state, "ended_by_user")
-    return {"ok": True}
+    if state and (state.tenant_id != a.tenant_id or state.agent_id != a.id):
+        return {"ok": True, "already_ended": True}  # not this widget's chat
+    if state:
+        await end_conversation(db, state, "ended_by_user")
+        return {"ok": True}
+    # Live state gone (server restarted): close it from what was stored, if it's this widget's open chat.
+    owned = (await db.execute(select(Conversation.id).where(
+        Conversation.tenant_id == a.tenant_id, Conversation.agent_id == a.id, Conversation.id == conv_id,
+        Conversation.channel == "widget"))).scalar_one_or_none()
+    if owned and await close_conversation(db, a.tenant_id, conv_id, "ended_by_user"):
+        return {"ok": True}
+    return {"ok": True, "already_ended": True}
 
 
 async def _rate(db: AsyncSession, conv: Conversation | None, score: int) -> dict:
@@ -210,7 +219,10 @@ async def end_chat(conv_id: str, p: Principal = Depends(tenant_scope), db: Async
                                                             Conversation.id == conv_id))).scalar_one_or_none()
         if not conv:
             raise HTTPException(404, "Conversation not found")
-        return {"ok": True, "already_ended": True, "usage": await conversation_usage(db, p.tenant_id, conv_id)}
+        # Live state gone (server restarted) but still open: close and analyse it from what was stored.
+        ended = conv.channel in TEXT_CHANNELS and await close_conversation(db, p.tenant_id, conv_id, "ended_by_user")
+        return {"ok": True, **({} if ended else {"already_ended": True}),
+                "usage": await conversation_usage(db, p.tenant_id, conv_id)}
     await end_conversation(db, state, "ended_by_user")
     # Token usage of the whole call (replies + post-call analysis), shown when the chat ends.
     return {"ok": True, "usage": await conversation_usage(db, p.tenant_id, conv_id)}
