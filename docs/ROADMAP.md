@@ -55,7 +55,7 @@ Legend: ✅ done · 🟡 partial · ⬜ pending
 - ⬜ Education, banking, e-commerce
 
 ## Phase 5 — Dashboard 🟡
-- ✅ Dashboard KPIs, business onboarding, business profile, agent config (versioned), voice/languages/tools, knowledge upload/reindex/search test, integrations, calls list + transcript + tool history + escalations, business data views
+- ✅ Dashboard KPIs, business onboarding, business profile, agent config (versioned), voice/languages/tools, knowledge upload/reindex/search test, integrations, calls list + transcript + tool history + escalations, business data views, add/edit form for properties
 - ✅ Team management (add people, roles, deactivate with immediate lock-out, admin password reset), change password
 - ✅ Follow-ups: lead and escalation workflow (status, assignee, notes, filters, search, CSV export)
 - ✅ Agent test chat over HTTP (no microphone or WebSockets needed), config version history with restore, opening-hours editor
@@ -75,6 +75,7 @@ Legend: ✅ done · 🟡 partial · ⬜ pending
 - ✅ Website chat widget (`widget.js`, HTTP only, Shadow DOM) with embed snippet and preview page
 - ✅ Email alerts to business admins on new leads and handoffs (any SMTP provider; off until configured)
 - ✅ Post-call rating (CSAT, 2026-12-03): callers rate a chat 1–5 in the website widget, and testers rate a test chat when it ends. The dashboard's **Customer satisfaction** tile averages the ratings; each call's page shows its rating. It's never inferred from AI sentiment. ⬜ Voice calls can't be rated yet: Sarvam's hosted agent has no rating step.
+- ✅ Nearby property search (2026-12-15): when the caller's area has nothing available, `search_properties` offers the closest projects with their distance. It also understands other spellings and Tamil area names, marks homes up to 10% over budget, and no longer offers sold-out projects. Areas are in the `localities` table. ⬜ Dashboard page to edit areas.
 - ⬜ CRUD forms for properties/doctors in UI (API exists), recordings (consent-aware)
 
 ## Phase 6 — Production ⬜

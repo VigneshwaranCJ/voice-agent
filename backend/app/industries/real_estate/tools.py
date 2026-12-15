@@ -6,11 +6,13 @@ from sqlalchemy import func, select
 
 from app.notifications.email import lead_alert
 from app.industries.real_estate.models import Property, SalesExecutive
+from app.industries.real_estate.places import NEARBY_KM, find_area, load_areas, resolve_city, road_km
 from app.models import Appointment, Lead
 from app.tools.common import IdentifyCustomerArgs, identify_customer, normalize_phone
 from app.tools.registry import ToolContext, tool
 
 IND = "real_estate"
+BUDGET_STRETCH_PCT = 10  # a project starting this far above the caller's budget is still offered, marked over_budget
 
 
 def _fmt_inr(v: int) -> str:
@@ -27,32 +29,70 @@ def _summary(p: Property) -> dict:
 
 class SearchPropertiesArgs(BaseModel):
     city: str | None = None
-    locality: str | None = None
+    locality: str | None = Field(default=None, description="Area the caller wants or wants to be near.")
     property_type: str | None = Field(default=None, description="apartment | villa | plot")
     bhk: int | None = None
     max_budget_inr: int | None = Field(default=None, description="Upper budget in rupees, e.g. 7500000 for 75 lakh")
     min_budget_inr: int | None = None
 
 
-@tool("search_properties", "Search available properties by city, locality, type, BHK and budget.",
+def _offer(p: Property, max_budget: int | None) -> dict:
+    """A search result, saying so when it starts above the caller's budget."""
+    out = _summary(p)
+    if max_budget and p.price_min > max_budget:
+        out["over_budget"] = f"starts {_fmt_inr(p.price_min - max_budget)} above the caller's budget"
+    return out
+
+
+@tool("search_properties",
+      "Search available properties by city, locality, type, BHK and budget. If the locality has none, the result lists "
+      "the closest available ones under 'nearby' with their distance.",
       SearchPropertiesArgs, industry=IND)
 async def search_properties(ctx: ToolContext, a: SearchPropertiesArgs) -> dict:
+    areas = await load_areas(ctx.db, ctx.tenant_id) if a.locality else []
+    city = resolve_city(a.city)
+    asked = find_area(a.locality, areas, city)
+    if asked:
+        city = asked.city  # the area decides the city, so a wrong city from the model doesn't hide it
     q = select(Property).where(Property.tenant_id == ctx.tenant_id, Property.is_published.is_(True))
-    if a.city:
-        q = q.where(func.lower(Property.city) == a.city.lower().strip())
-    if a.locality:
-        q = q.where(func.lower(Property.locality).contains(a.locality.lower().strip()))
+    if city:
+        q = q.where(func.lower(Property.city) == city.lower())
     if a.property_type:
         q = q.where(Property.property_type == a.property_type.lower())
     if a.bhk:
         q = q.where(Property.bhk == a.bhk)
     if a.max_budget_inr:
-        q = q.where(Property.price_min <= a.max_budget_inr)
+        q = q.where(Property.price_min <= a.max_budget_inr * (100 + BUDGET_STRETCH_PCT) // 100)
     if a.min_budget_inr:
         q = q.where(Property.price_max >= a.min_budget_inr)
-    rows = (await ctx.db.execute(q.order_by(Property.price_min).limit(5))).scalars().all()
+    rows = (await ctx.db.execute(q.order_by(Property.price_min))).scalars().all()
     ctx.state.collected.update({k: v for k, v in a.model_dump().items() if v is not None})
-    return {"ok": True, "count": len(rows), "properties": [_summary(p) for p in rows]}
+
+    said = (a.locality or "").lower().strip()
+    area_of = {p.id: find_area(p.locality, areas, p.city) for p in rows} if said else {}
+    here = [p for p in rows if said in p.locality.lower() or (asked and area_of[p.id] is asked)]
+    free = [p for p in here if p.status != "sold_out"][:5]
+    out = {"ok": True, "count": len(free), "properties": [_offer(p, a.max_budget_inr) for p in free]}
+    if sold_out := [p.name for p in here if p.status == "sold_out"]:
+        out["sold_out"] = sold_out[:3]
+    if free or not said:
+        return out
+
+    out["nearby"] = []
+    if not asked:
+        out["say"] = (f"'{a.locality}' isn't a known area, so don't guess what is near it. Check the area name with the "
+                      "caller, or ask which other area suits them.")
+        return out
+    near = sorted(((road_km(asked, area), p) for p in rows
+                   if p.status != "sold_out" and (area := area_of[p.id]) and area is not asked),
+                  key=lambda x: (x[0], x[1].price_min))
+    out["nearby"] = [_offer(p, a.max_budget_inr) | {"distance": f"about {max(1, round(km))} km from {asked.name}"}
+                     for km, p in near if km <= NEARBY_KM][:3]
+    out["say"] = (f"Nothing suitable is available in {asked.name}. Say so, then offer the nearby projects with their "
+                  "distance." if out["nearby"] else
+                  f"Nothing suitable is available in or near {asked.name}. Ask which other area suits the caller, or "
+                  "offer a call back.")
+    return out
 
 
 class PropertyIdArgs(BaseModel):

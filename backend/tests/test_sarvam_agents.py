@@ -38,6 +38,10 @@ async def test_tool_runs_only_on_the_tokens_own_tenant(client, db):
     assert r.status_code == 200 and r.json()["ok"] and r.json()["count"] >= 1
     assert all(p["city"] == "Coimbatore" for p in r.json()["properties"])
 
+    # An area without projects comes back with the closest ones, for the voice agent to offer.
+    r = _tool(client, s_token, "search_properties", {"locality": "Ganapathy", "bhk": "2"}).json()
+    assert r["count"] == 0 and r["nearby"][0]["locality"] == "Peelamedu" and r["nearby"][0]["distance"]
+
     # The hospital's token can't reach real-estate tools, and a tenant_id in the body changes nothing.
     r = _tool(client, c_token, "search_properties", {"city": "Coimbatore", "tenant_id": sunrise.tenant_id})
     assert r.json()["ok"] is False

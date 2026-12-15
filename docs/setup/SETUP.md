@@ -49,6 +49,16 @@ The demo passwords are the `SEED_*` values in `.env`. The defaults are `ChangeMe
 - If a console print of Tamil text fails, set `PYTHONIOENCODING=utf-8`.
 - If Smart App Control or WDAC blocks a venv launcher such as `pytest.exe` ("An Application Control policy has blocked this file"), run it through Python: `uv run python -m pytest`. It also blocks PyTorch, which is why the IndicBERT export runs in WSL or Docker.
 
+### Areas for property search
+
+Real-estate businesses need a list of areas, so the search can offer projects near the caller's area. The demo business gets it when it's first seeded. For any other business, or a database created before December 2026, run this once:
+
+```bash
+cd backend && uv run python -m app.seed_areas --tenant sunrise-realty
+```
+
+Use the business's slug. It adds 130 areas of Coimbatore and Chennai (`--city Chennai` for one city) and warns about project areas that aren't in the list. To add an area, put it in `app/industries/real_estate/data/areas_tn.json` and run the command again; existing rows aren't changed.
+
 ## 2. Docker (PostgreSQL + Redis + nginx)
 
 ```bash

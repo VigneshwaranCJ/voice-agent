@@ -25,3 +25,6 @@ uploads/
 *.zip
 # Exported sentiment model (scripts/export_sentiment_onnx.py); ~1.3 GB
 backend/models/
+
+# Editor local history: it keeps copies of .env
+.history/

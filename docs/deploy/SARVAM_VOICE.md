@@ -72,6 +72,10 @@ The Sarvam agent's prompt, voice and languages are configured in Sarvam. Kural s
 - **Tools** (per agent, read-only for now): `search_knowledge`, `get_business_info`, property search/details/pricing
   (real estate), doctor/department/slot lookups (healthcare). Tenant and agent come from the tool token, never from
   the request. Bookings and other writes are refused on this channel until the caller's own "yes" can be verified.
+- **Nearby projects** (real estate): when the caller's area has nothing available, `search_properties` returns the
+  closest projects under `nearby`, each with a `distance`, and a `say` line telling the agent what to do. Don't list
+  areas in the Sarvam instructions; tell the agent to pass the area as the caller said it and to use these fields.
+  A result can also have `over_budget` (starts up to 10% above the budget) and `sold_out` (names only).
 - **Business context** (optional, `SARVAM_AGENTS_SEND_CONTEXT=true`): `agent_variables` sent at call start —
   `business_name`, `business_phone`, `business_hours`, `business_services`, `persona_name`, `languages`. Public
   business facts only, never customer data. Declare these variables in the Sarvam agent before enabling.

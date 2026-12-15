@@ -18,6 +18,7 @@ cd backend && uv run pytest -q -p no:cacheprovider -W ignore
 
 | # | Scenario | Tests |
 |---|---|---|
+| 1b | Nearby property search | `test_nearby_search.py`: closest projects when an area has none, other spellings and Tamil names, sold-out and over-budget homes, unknown areas, tenant isolation, starter areas |
 | 1 | Real estate property enquiry | `test_engine_real_estate.py::test_property_enquiry_uses_database`, `test_budget_filter` |
 | 2 | Site visit booking (confirm gate, exec assignment, lead) | `test_site_visit_requires_confirmation_then_books`, `test_site_visit_rejects_past_and_offhours` |
 | 3 | Doctor availability | `test_engine_healthcare.py::test_doctor_availability` |
@@ -47,6 +48,7 @@ These need `SARVAM_API_KEY`. Voice also needs a Sarvam Voice Agent; see [SARVAM_
 
 1. **Start the app:** start the backend and frontend, then sign in as `admin@sunrise.local`.
 2. **Property enquiry:** in **Agents → Test chat**, type "I'm looking for a 2BHK apartment in Coimbatore under 70 lakh". Expect Saravanampatti / Peelamedu options. Book a site visit, then check **Business Data**.
+   Then open **Business Data**, edit Sunrise Heights 2BHK, set it to **Sold out** and save. Ask again for a 2BHK in Peelamedu in a new chat: the agent should say it's sold out and not offer it. Staff logins see the list without the edit buttons.
 3. **Tamil:** switch mid-chat with "எனக்கு Peelamedu-ல 2BHK வேணும்". The reply should come in Tamil.
 4. **Unhappy caller:** type "I booked a site visit and nobody turned up, I'm really annoyed", then click **End chat**. The chat should show the call's **token usage**, split into agent replies and post-call analysis. Rate it with the stars (e.g. 2). In **Calls**, expect:
    - a **negative** sentiment badge;

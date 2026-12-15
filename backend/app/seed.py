@@ -14,6 +14,7 @@ from app.core.config import get_settings
 from app.core.database import SessionLocal, create_all
 from app.industries.healthcare.models import Department, Doctor
 from app.industries.real_estate.models import Property, SalesExecutive
+from app.industries.real_estate.places import add_starter_areas
 from app.industries.registry import get_industry
 from app.knowledge.ingest import index_document
 from app.models import (
@@ -133,6 +134,7 @@ async def seed(db: AsyncSession) -> bool:
     db.add(SalesExecutive(tenant_id=t.id, name="Arun", phone="9000000001",
                           localities=["Saravanampatti", "Peelamedu", "Kovaipudur"]))
     db.add(SalesExecutive(tenant_id=t.id, name="Divya", phone="9000000002", localities=["Vadavalli", "OMR Thoraipakkam"]))
+    await add_starter_areas(db, t.id)
 
     # --- Hospital (fictional) ---
     t2, _ = await _tenant(

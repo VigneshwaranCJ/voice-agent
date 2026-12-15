@@ -68,8 +68,8 @@ Scope comes from the principal: the selected business's users, or platform admin
 ## Business data
 | Method | Path | Notes |
 |---|---|---|
-| GET / POST | `/data/properties` | |
-| PUT | `/data/properties/{id}` | |
+| GET / POST | `/data/properties` | Adding needs a business admin. `status` is `available`, `sold_out` or `upcoming`; prices are in rupees. Audited |
+| PUT | `/data/properties/{id}` | Replaces every field, so send the whole property. Business admins only. Audited |
 | GET | `/data/sales-executives` | |
 | GET | `/data/departments` | |
 | GET / POST | `/data/doctors` | |

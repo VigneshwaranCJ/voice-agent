@@ -3,12 +3,12 @@
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field, model_validator
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.deps import DB, Principal, tenant_admin_scope, tenant_scope
+from app.core.deps import DB, Principal, audit, tenant_admin_scope, tenant_scope
 from app.core.timeutil import as_utc
 from app.industries.healthcare.models import Department, Doctor, DoctorSlot
 from app.industries.real_estate.models import Property, SalesExecutive
@@ -17,19 +17,22 @@ router = APIRouter(prefix="/data", tags=["business-data"])
 
 
 class PropertyIn(BaseModel):
-    name: str
-    project: str = ""
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=200)
+    project: str = Field(default="", max_length=200)
     property_type: str = Field(pattern=r"^(apartment|villa|plot)$")
-    bhk: int | None = None
-    city: str
-    locality: str
+    bhk: int | None = Field(default=None, ge=1, le=20)
+    city: str = Field(min_length=1, max_length=80)
+    locality: str = Field(min_length=1, max_length=120)
     price_min: int = Field(gt=0)
     price_max: int = Field(gt=0)
-    area_sqft: float | None = None
+    area_sqft: float | None = Field(default=None, gt=0)
     amenities: list[str] = []
-    status: str = "available"
-    units_available: int = 0
-    possession: str = ""
+    # Search compares against these exact values, so a typo such as "sold out" would keep the property on offer.
+    status: str = Field(default="available", pattern=r"^(available|sold_out|upcoming)$")
+    units_available: int = Field(default=0, ge=0)
+    possession: str = Field(default="", max_length=80)
     description: str = ""
 
     @model_validator(mode="after")
@@ -53,20 +56,25 @@ async def list_properties(p: Principal = Depends(tenant_scope), db: AsyncSession
 
 
 @router.post("/properties", status_code=201)
-async def create_property(body: PropertyIn, p: Principal = Depends(tenant_admin_scope), db: AsyncSession = DB):
+async def create_property(body: PropertyIn, request: Request, p: Principal = Depends(tenant_admin_scope),
+                          db: AsyncSession = DB):
     prop = Property(tenant_id=p.tenant_id, **body.model_dump())
     db.add(prop)
+    await db.flush()
+    await audit(db, request, p, "create", "property", prop.id, name=prop.name)
     await db.commit()
     return _row(prop, PROP_FIELDS)
 
 
 @router.put("/properties/{pid}")
-async def update_property(pid: str, body: PropertyIn, p: Principal = Depends(tenant_admin_scope), db: AsyncSession = DB):
+async def update_property(pid: str, body: PropertyIn, request: Request, p: Principal = Depends(tenant_admin_scope),
+                          db: AsyncSession = DB):
     prop = (await db.execute(select(Property).where(Property.tenant_id == p.tenant_id, Property.id == pid))).scalar_one_or_none()
     if not prop:
         raise HTTPException(404, "Property not found")
     for k, v in body.model_dump().items():
         setattr(prop, k, v)
+    await audit(db, request, p, "update", "property", prop.id, status=prop.status, units_available=prop.units_available)
     await db.commit()
     return _row(prop, PROP_FIELDS)
 

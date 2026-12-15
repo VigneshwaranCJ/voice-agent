@@ -136,6 +136,8 @@ Core tables: `tenants, users, roles, business_profiles, agents, agent_configurat
 
 Removed with the in-house voice pipeline: `voice_profiles` (migration 0003) and `call_events` (0005). `conversation_analyses` was added in 0006, and its `sentiment_source` column in 0007. `llm_usage` (0008) holds one row of reported tokens per LLM request made for a conversation, either a reply or the analysis. The engine and the analyst add these rows with their final commit, so a tool's rollback can't drop them. The call page, the Calls list and the dashboard total these rows; with `LLM_PRICE_*` set, they also price them in rupees (computed when read, never stored). `conversations.satisfaction` holds the caller's own 1–5 rating from the test chat or the website widget; it is never filled in from sentiment.
 
-Industry tables: `properties, sales_executives` (real estate), `departments, doctors, doctor_slots` (healthcare). Site visits and doctor bookings both go to the shared `appointments` table.
+Industry tables: `properties, sales_executives, localities` (real estate), `departments, doctors, doctor_slots` (healthcare). Site visits and doctor bookings both go to the shared `appointments` table.
+
+**Nearby property search.** `localities` (migration 0009) lists the areas callers name, per business, with a position and other spellings (including Tamil). It covers areas where the business has no projects. When `search_properties` finds nothing available in the caller's area, it returns the closest available projects within 10 km under `nearby`. The distance is the straight line × 1.35, an estimate of the road distance, so no map service is called during a conversation. An area that isn't in the table is never guessed. The code is in `app/industries/real_estate/places.py`; the starter list is `data/areas_tn.json` (© OpenStreetMap contributors, ODbL).
 
 Migrations: Alembic in `backend/migrations`.
