@@ -57,7 +57,7 @@ Real-estate businesses need a list of areas, so the search can offer projects ne
 cd backend && uv run python -m app.seed_areas --tenant sunrise-realty
 ```
 
-Use the business's slug. It adds 130 areas of Coimbatore and Chennai (`--city Chennai` for one city) and warns about project areas that aren't in the list. To add an area, put it in `app/industries/real_estate/data/areas_tn.json` and run the command again; existing rows aren't changed.
+Use the business's slug. It adds 130 areas of Coimbatore and Chennai (`--city Chennai` for one city) and warns about project areas that aren't in the list. To add an area, put it in `app/industries/real_estate/data/areas_tn.json` and run the command again; existing rows aren't changed. Then run `uv run python scripts/build_road_distances.py` from `backend/` to measure its road distances (a few minutes, needs internet) and commit `road_km_tn.json`. Until then its distances are estimates.
 
 ## 2. Docker (PostgreSQL + Redis + nginx)
 

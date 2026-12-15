@@ -5,7 +5,15 @@ from sqlalchemy import delete, select
 
 from app.context.state import ConversationState
 from app.industries.real_estate.models import Locality, Property
-from app.industries.real_estate.places import add_starter_areas, find_area, load_areas, road_km, starter_areas
+from app.industries.real_estate.places import (
+    _measured_km,
+    add_starter_areas,
+    dist_km,
+    find_area,
+    load_areas,
+    road_km,
+    starter_areas,
+)
 from app.models import Tenant
 from app.tools.registry import ToolContext, execute_tool
 from tests.conftest import agent_for
@@ -30,7 +38,7 @@ async def test_empty_area_offers_the_closest_projects(db, sunrise):
     out = await _search(db, sunrise, locality="Ganapathy", bhk=2)
     assert out["count"] == 0 and out["properties"] == []
     assert _names(out["nearby"]) == ["Sunrise Heights 2BHK", "Sunrise Meadows 2BHK"]
-    assert out["nearby"][0]["distance"] == "about 3 km from Ganapathy"
+    assert out["nearby"][0]["distance"] == "about 5 km from Ganapathy"
     assert "Ganapathy" in out["say"]
 
 
@@ -113,3 +121,21 @@ async def test_every_shipped_name_means_one_area(db, sunrise):
             assert found and found.name == a["name"], said
     by = {a.name: a for a in areas}
     assert road_km(by["Ganapathy"], by["Peelamedu"]) == road_km(by["Peelamedu"], by["Ganapathy"]) > 0
+
+
+async def test_distances_are_measured_by_road_and_estimated_for_other_areas(db, sunrise):
+    by = {a.name: a for a in await load_areas(db, sunrise)}
+    g, p = by["Ganapathy"], by["Peelamedu"]
+    assert 4.3 <= road_km(g, p) <= 5.3  # 4.8 km by road; the old estimate said 3.4
+    assert road_km(by["Hope College"], p) < 5  # a single point beside the divided Avinashi Road said 7.5
+    assert road_km(g, g) == 0
+    moved = Locality(name="Ganapathy", city="Coimbatore", aliases=[], lat=g.lat + 0.01, lng=g.lng)
+    assert road_km(moved, p) == pytest.approx(4.3, abs=0.3)  # not shipped: straight line x 1.35
+    # Every shipped area has a distance to every other one in its city, never shorter than the straight line.
+    measured = _measured_km()
+    for city in {a.city for a in by.values()}:
+        group = [a for a in by.values() if a.city == city]
+        for i, a in enumerate(group):
+            for b in group[:i]:
+                km = measured[frozenset(((a.lat, a.lng), (b.lat, b.lng)))]
+                assert km >= dist_km(a, b) - 0.5, (a.name, b.name)

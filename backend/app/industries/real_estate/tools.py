@@ -1,7 +1,9 @@
+import re
 from datetime import UTC, datetime, time, timedelta
+from typing import Annotated
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, BeforeValidator, Field
 from sqlalchemy import func, select
 
 from app.notifications.email import lead_alert
@@ -27,13 +29,51 @@ def _summary(p: Property) -> dict:
             "status": p.status, "units_available": p.units_available}
 
 
+_UNITS = {"k": 1_000, "thousand": 1_000, "l": 100_000, "lac": 100_000, "lakh": 100_000, "லட்சம்": 100_000,
+          "cr": 10_000_000, "crore": 10_000_000, "கோடி": 10_000_000}
+_TYPES = {"plot": "plot", "land": "plot", "site": "plot", "villa": "villa", "apartment": "apartment", "flat": "apartment",
+          "house": "home", "home": "home"}
+
+
+def _rupees(v: object) -> object:
+    """Budgets as models really send them: 5000000, "50,00,000", "50 lakhs", "1.2 crore", or a bare 50 (lakh)."""
+    text = str(v).lower().replace(",", "").replace("₹", "").strip() if v is not None else ""
+    if not text:
+        return None
+    m = re.fullmatch(r"(?:rs\.?|inr)?\s*(\d+(?:\.\d+)?)\s*([^\W\d][^\s.]*)?\.?(?:\s*(?:rupees|inr))?", text)
+    if not m:
+        return v  # pydantic reports it, so the model can correct itself
+    amount, unit = float(m[1]), m[2] or ""
+    if unit not in ("", "rupees", "inr"):
+        scale = _UNITS.get(unit) or _UNITS.get(unit.removesuffix("s"))
+        return round(amount * scale) if scale else v
+    return round(amount * 100_000 if amount < 1_000 else amount) or None  # no home costs under a thousand rupees
+
+
+def _bedrooms(v: object) -> object:
+    m = re.fullmatch(r"\s*(\d+)\s*(?:bhk|bed\w*)?\s*", str(v).lower())
+    return int(m[1]) if m else v or None
+
+
+def _property_type(said: str | None) -> str | None:
+    """The stored type for what was said ("2 flats", "house plot"); "home" means anything but a plot."""
+    words = {w.removesuffix("s") for w in (said or "").lower().split()}
+    if not words or words & {"any", "property", "propertie"}:
+        return None
+    return next((kind for word, kind in _TYPES.items() if word in words), said)
+
+
+Rupees = Annotated[int | None, BeforeValidator(_rupees)]
+
+
 class SearchPropertiesArgs(BaseModel):
     city: str | None = None
     locality: str | None = Field(default=None, description="Area the caller wants or wants to be near.")
-    property_type: str | None = Field(default=None, description="apartment | villa | plot")
-    bhk: int | None = None
-    max_budget_inr: int | None = Field(default=None, description="Upper budget in rupees, e.g. 7500000 for 75 lakh")
-    min_budget_inr: int | None = None
+    property_type: str | None = Field(default=None, description="apartment | villa | plot. Leave out unless the caller said.")
+    bhk: Annotated[int | None, BeforeValidator(_bedrooms)] = None
+    max_budget_inr: Rupees = Field(default=None, description="Upper budget in rupees, e.g. 5000000 for 'under 50 lakh'")
+    min_budget_inr: Rupees = Field(default=None, description="Lowest price in rupees, only if the caller gave one "
+                                                             "('above 50 lakh'). Never for 'under 50 lakh'.")
 
 
 def _offer(p: Property, max_budget: int | None) -> dict:
@@ -46,42 +86,65 @@ def _offer(p: Property, max_budget: int | None) -> dict:
 
 @tool("search_properties",
       "Search available properties by city, locality, type, BHK and budget. If the locality has none, the result lists "
-      "the closest available ones under 'nearby' with their distance.",
+      "the closest available ones under 'nearby' with their distance. If nothing matches, 'closest' lists the best "
+      "alternatives and how they differ.",
       SearchPropertiesArgs, industry=IND)
 async def search_properties(ctx: ToolContext, a: SearchPropertiesArgs) -> dict:
-    areas = await load_areas(ctx.db, ctx.tenant_id) if a.locality else []
+    said = (a.locality or "").lower().strip()
+    areas = await load_areas(ctx.db, ctx.tenant_id) if said or a.city else []
+    stock = (await ctx.db.execute(select(Property).where(
+        Property.tenant_id == ctx.tenant_id, Property.is_published.is_(True)).order_by(Property.price_min))).scalars().all()
+    city_of = {p.id: (resolve_city(p.city) or "").lower() for p in stock}  # "Kovai" is stored by some businesses
+    cities = {*city_of.values(), *(x.city.lower() for x in areas)}
     city = resolve_city(a.city)
-    asked = find_area(a.locality, areas, city)
+    if said and (resolve_city(said) or "").lower() in cities:
+        city, said = resolve_city(said), ""  # the model put the city in the area field
+    elif city and not said and city.lower() not in cities and find_area(city, areas):
+        city, said = None, city.lower()  # ...or the area in the city field
+    asked = find_area(said, areas, city)
     if asked:
         city = asked.city  # the area decides the city, so a wrong city from the model doesn't hide it
-    q = select(Property).where(Property.tenant_id == ctx.tenant_id, Property.is_published.is_(True))
-    if city:
-        q = q.where(func.lower(Property.city) == city.lower())
-    if a.property_type:
-        q = q.where(Property.property_type == a.property_type.lower())
-    if a.bhk:
-        q = q.where(Property.bhk == a.bhk)
-    if a.max_budget_inr:
-        q = q.where(Property.price_min <= a.max_budget_inr * (100 + BUDGET_STRETCH_PCT) // 100)
-    if a.min_budget_inr:
-        q = q.where(Property.price_max >= a.min_budget_inr)
-    rows = (await ctx.db.execute(q.order_by(Property.price_min))).scalars().all()
+    kind = _property_type(a.property_type)
+    bhk = None if kind == "plot" else a.bhk
+    low = None if a.min_budget_inr == a.max_budget_inr else a.min_budget_inr  # both the same means "around" or "under"
+
+    def mismatches(p: Property) -> list[str]:
+        out = []
+        if kind and (p.property_type == "plot" if kind == "home" else p.property_type != kind):
+            out.append(f"it is a {p.property_type}" if p.property_type != "apartment" else "it is an apartment")
+        if bhk and p.bhk != bhk:
+            out.append(f"it has {p.bhk} BHK, not {bhk}" if p.bhk else f"it isn't a {bhk} BHK home")
+        if a.max_budget_inr and p.price_min > a.max_budget_inr * (100 + BUDGET_STRETCH_PCT) // 100:
+            out.append(f"it starts {_fmt_inr(p.price_min - a.max_budget_inr)} above the budget")
+        if low and p.price_max < low:
+            out.append(f"it costs at most {_fmt_inr(p.price_max)}")
+        return out
+
+    in_city = [p for p in stock if not city or city_of[p.id] == city.lower()]
+    rows = [p for p in in_city if not mismatches(p)]
     ctx.state.collected.update({k: v for k, v in a.model_dump().items() if v is not None})
 
-    said = (a.locality or "").lower().strip()
     area_of = {p.id: find_area(p.locality, areas, p.city) for p in rows} if said else {}
     here = [p for p in rows if said in p.locality.lower() or (asked and area_of[p.id] is asked)]
     free = [p for p in here if p.status != "sold_out"][:5]
     out = {"ok": True, "count": len(free), "properties": [_offer(p, a.max_budget_inr) for p in free]}
     if sold_out := [p.name for p in here if p.status == "sold_out"]:
         out["sold_out"] = sold_out[:3]
-    if free or not said:
+    if free:
+        return out
+    if not said:
+        close = sorted((p for p in in_city if p.status != "sold_out"), key=lambda p: (len(mismatches(p)), p.price_min))
+        # A sold-out exact match leaves real mismatches only, so every entry here says how it differs.
+        out["closest"] = [_summary(p) | {"differs": "; ".join(mismatches(p))} for p in close[:3]]
+        out["say"] = ("Nothing matches exactly. Say so, then offer the closest ones and say how each differs."
+                      if close else "There are no available properties in that city. Ask about another city, or offer a "
+                                    "call back.")
         return out
 
     out["nearby"] = []
     if not asked:
-        out["say"] = (f"'{a.locality}' isn't a known area, so don't guess what is near it. Check the area name with the "
-                      "caller, or ask which other area suits them.")
+        out["say"] = (f"'{a.locality or a.city}' isn't a known area, so don't guess what is near it. Check the "
+                      "area name with the caller, or ask which other area suits them.")
         return out
     near = sorted(((road_km(asked, area), p) for p in rows
                    if p.status != "sold_out" and (area := area_of[p.id]) and area is not asked),

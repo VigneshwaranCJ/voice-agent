@@ -76,6 +76,10 @@ The Sarvam agent's prompt, voice and languages are configured in Sarvam. Kural s
   closest projects under `nearby`, each with a `distance`, and a `say` line telling the agent what to do. Don't list
   areas in the Sarvam instructions; tell the agent to pass the area as the caller said it and to use these fields.
   A result can also have `over_budget` (starts up to 10% above the budget) and `sold_out` (names only).
+- **Search wording**: budgets work as `5000000`, `50,00,000`, `50 lakhs` or `50` (read as lakhs); "flat", "house" and
+  "land" are understood, and a city sent as the area (or the reverse) is corrected. When nothing matches, `closest` lists
+  up to 3 alternatives, each with `differs`. In the Sarvam tool, describe `max_budget_inr` as the upper budget and send
+  `min_budget_inr` only when the caller gives a minimum: "under 50 lakh" sent as a minimum hides cheaper homes.
 - **Business context** (optional, `SARVAM_AGENTS_SEND_CONTEXT=true`): `agent_variables` sent at call start —
   `business_name`, `business_phone`, `business_hours`, `business_services`, `persona_name`, `languages`. Public
   business facts only, never customer data. Declare these variables in the Sarvam agent before enabling.

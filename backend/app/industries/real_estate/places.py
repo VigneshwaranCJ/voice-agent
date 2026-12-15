@@ -1,5 +1,6 @@
-"""Areas callers name, and how far apart they are. Everything is read from the business's `localities` table; no map
-service is called while a caller waits."""
+"""Areas callers name, and how far apart they are. Areas come from the business's `localities` table and road distances
+from a file made once from OpenStreetMap (scripts/build_road_distances.py); no map service is called while a caller
+waits."""
 
 import difflib
 import json
@@ -15,11 +16,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.industries.real_estate.models import Locality
 
 NEARBY_KM = 10  # by road
-ROAD_FACTOR = 1.35  # road / straight line, measured between areas of Coimbatore and Chennai
+ROAD_FACTOR = 1.35  # road / straight line, for areas without a measured road distance
 _FUZZY = 0.85  # "Saravanampatty" / "Saravanampatti" scores 0.93; different real areas stay below this
 _CITY_ALIASES = {"kovai": "Coimbatore", "cbe": "Coimbatore", "கோவை": "Coimbatore", "கோயம்புத்தூர்": "Coimbatore",
                  "madras": "Chennai", "சென்னை": "Chennai"}
 _AREAS_FILE = Path(__file__).parent / "data" / "areas_tn.json"
+_ROADS_FILE = Path(__file__).parent / "data" / "road_km_tn.json"
 
 
 def _words(text: str) -> str:
@@ -64,11 +66,31 @@ def find_area(said: str | None, areas: Sequence[Locality], city: str | None = No
     return ranked[0][1]
 
 
-def road_km(a: Locality, b: Locality) -> float:
-    """Estimated road distance between two areas: the straight line (haversine) times ROAD_FACTOR."""
+@lru_cache(maxsize=1)
+def _measured_km() -> dict[frozenset, float]:
+    """Road distances by the two positions, so an area a business has moved or added isn't given a wrong one."""
+    out = {}
+    for city in json.loads(_ROADS_FILE.read_text(encoding="utf-8"))["cities"].values():
+        spots = [(lat, lng) for _, lat, lng in city["areas"]]
+        for i, row in enumerate(city["km"]):
+            out.update({frozenset((spots[i], spots[j])): km for j, km in enumerate(row)})
+    return out
+
+
+def dist_km(a: Locality, b: Locality) -> float:
+    """Straight line between two areas (haversine)."""
     dlat, dlng = radians(b.lat - a.lat), radians(b.lng - a.lng)
     h = sin(dlat / 2) ** 2 + cos(radians(a.lat)) * cos(radians(b.lat)) * sin(dlng / 2) ** 2
-    return round(2 * 6371 * asin(sqrt(h)) * ROAD_FACTOR, 1)
+    return 2 * 6371 * asin(sqrt(h))
+
+
+def road_km(a: Locality, b: Locality) -> float:
+    """Road distance between two areas: measured on OpenStreetMap for the shipped areas, else estimated from the
+    straight line (haversine)."""
+    measured = _measured_km().get(frozenset(((round(a.lat, 5), round(a.lng, 5)), (round(b.lat, 5), round(b.lng, 5)))))
+    if measured is not None:
+        return measured
+    return round(dist_km(a, b) * ROAD_FACTOR, 1)
 
 
 async def load_areas(db: AsyncSession, tenant_id: str) -> Sequence[Locality]:

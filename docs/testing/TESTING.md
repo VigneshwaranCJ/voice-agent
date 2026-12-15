@@ -18,7 +18,8 @@ cd backend && uv run pytest -q -p no:cacheprovider -W ignore
 
 | # | Scenario | Tests |
 |---|---|---|
-| 1b | Nearby property search | `test_nearby_search.py`: closest projects when an area has none, other spellings and Tamil names, sold-out and over-budget homes, unknown areas, tenant isolation, starter areas |
+| 1b | Nearby property search | `test_nearby_search.py`: closest projects when an area has none, road distances, other spellings and Tamil names, sold-out and over-budget homes, unknown areas, tenant isolation, starter areas |
+| 1c | Search wording | `test_search_wording.py`: budgets, types and places in the forms models send, closest matches when nothing fits, tenant isolation |
 | 1 | Real estate property enquiry | `test_engine_real_estate.py::test_property_enquiry_uses_database`, `test_budget_filter` |
 | 2 | Site visit booking (confirm gate, exec assignment, lead) | `test_site_visit_requires_confirmation_then_books`, `test_site_visit_rejects_past_and_offhours` |
 | 3 | Doctor availability | `test_engine_healthcare.py::test_doctor_availability` |
