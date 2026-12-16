@@ -12,6 +12,7 @@ os.environ.update({
     "SARVAM_AGENTS_APP_ID": "",
     "SARVAM_AGENTS_SEND_CONTEXT": "false",
     "REDIS_URL": "",
+    "MAPBOX_ACCESS_TOKEN": "",  # tests never call the real Mapbox
     "SEED_DEMO_DATA": "false",
     # The developer may run IndicBERT locally; tests choose their sentiment scorer explicitly.
     "SENTIMENT_PROVIDER": "llm",

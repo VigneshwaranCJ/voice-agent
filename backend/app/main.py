@@ -85,6 +85,7 @@ app.include_router(api)
 @app.get("/health")
 async def health():
     return {"status": "ok", "sarvam_configured": settings.sarvam_configured,
+            "mapbox_configured": bool(settings.mapbox_access_token),
             "database": "sqlite" if settings.is_sqlite else "postgresql",
             "state_store": "redis" if settings.redis_url else "memory"}
 

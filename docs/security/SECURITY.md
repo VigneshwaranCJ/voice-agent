@@ -6,6 +6,7 @@
 - The Sarvam key is used **only by the backend**. The browser never sees it.
 - Stored business-system credentials (Integrations) are encrypted with Fernet (`ENCRYPTION_KEY`). The API never returns them.
 - If `ENCRYPTION_KEY` is missing outside `development`, the server refuses to store credentials.
+- `MAPBOX_ACCESS_TOKEN` (optional) is used only by the backend. It travels in Mapbox's URL, so request URLs aren't logged. Mapbox receives place names and area positions, never caller details. See [MAPBOX.md](../deploy/MAPBOX.md).
 
 ## Authentication & roles
 - Passwords are hashed with PBKDF2-SHA256. Sessions are HS256 JWTs signed with `JWT_SECRET`.

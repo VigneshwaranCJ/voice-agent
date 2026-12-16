@@ -64,6 +64,10 @@ class Settings(BaseSettings):
     # Analytics API (same key): transcripts of finished calls, saved under Calls.
     sarvam_agents_analytics_url: str = "https://apps.sarvam.ai/api/analytics/v1"
 
+    # Mapbox (public or secret token): lets property search find towns and addresses that aren't in the business's area
+    # list, and adds driving time. Off when empty. See app/integrations/mapbox.py for what Mapbox's terms allow.
+    mapbox_access_token: str | None = None
+
     # Business database / API connections: in production their "Test connection" refuses private network addresses
     # (and always the server itself). Self-hosted installs whose business databases are internal can allow them.
     allow_private_integration_hosts: bool = False

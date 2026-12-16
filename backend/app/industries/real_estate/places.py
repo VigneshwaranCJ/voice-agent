@@ -1,6 +1,6 @@
 """Areas callers name, and how far apart they are. Areas come from the business's `localities` table and road distances
-from a file made once from OpenStreetMap (scripts/build_road_distances.py); no map service is called while a caller
-waits."""
+from a file made once from OpenStreetMap (scripts/build_road_distances.py). With a Mapbox token, places that aren't in
+the table are looked up while the caller waits, and driving times are added."""
 
 import difflib
 import json
@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.industries.real_estate.models import Locality
+from app.integrations import mapbox
 
 NEARBY_KM = 10  # by road
 ROAD_FACTOR = 1.35  # road / straight line, for areas without a measured road distance
@@ -91,6 +92,26 @@ def road_km(a: Locality, b: Locality) -> float:
     if measured is not None:
         return measured
     return round(dist_km(a, b) * ROAD_FACTOR, 1)
+
+
+async def find_outside(said: str, areas: Sequence[Locality]) -> Locality | None:
+    """A town or address that isn't in the business's list, looked up on Mapbox around `areas`. Never saved."""
+    if not areas:
+        return None
+    pad = 0.1  # degrees, about 11 km: as far as a place can be and still have a project nearby
+    lats, lngs = [a.lat for a in areas], [a.lng for a in areas]
+    place = await mapbox.find_place(said, (min(lats) - pad, min(lngs) - pad, max(lats) + pad, max(lngs) + pad))
+    if not place or place.name.lower() in {a.city.lower() for a in areas}:
+        return None  # "Coimbatore airport" finds only the city, whose centre is the wrong place to measure from
+    return Locality(name=place.name, city="", aliases=[], lat=place.lat, lng=place.lng)
+
+
+async def drives_from(start: Locality, areas: Sequence[Locality]) -> dict[str, tuple[float, int]]:
+    """(km, minutes) by car to the closest of `areas`, by area id. Empty without Mapbox."""
+    close = sorted({a.id: a for a in areas if dist_km(start, a) <= NEARBY_KM}.values(), key=lambda a: dist_km(start, a))
+    close = close[:mapbox.MAX_DESTINATIONS]
+    found = await mapbox.drives((start.lat, start.lng), [(a.lat, a.lng) for a in close]) or []
+    return {a.id: d for a, d in zip(close, found) if d}
 
 
 async def load_areas(db: AsyncSession, tenant_id: str) -> Sequence[Locality]:

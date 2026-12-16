@@ -8,7 +8,9 @@ from sqlalchemy import func, select
 
 from app.notifications.email import lead_alert
 from app.industries.real_estate.models import Property, SalesExecutive
-from app.industries.real_estate.places import NEARBY_KM, find_area, load_areas, resolve_city, road_km
+from app.industries.real_estate.places import (
+    NEARBY_KM, drives_from, find_area, find_outside, load_areas, resolve_city, road_km,
+)
 from app.models import Appointment, Lead
 from app.tools.common import IdentifyCustomerArgs, identify_customer, normalize_phone
 from app.tools.registry import ToolContext, tool
@@ -68,7 +70,8 @@ Rupees = Annotated[int | None, BeforeValidator(_rupees)]
 
 class SearchPropertiesArgs(BaseModel):
     city: str | None = None
-    locality: str | None = Field(default=None, description="Area the caller wants or wants to be near.")
+    locality: str | None = Field(default=None, description="Area, town or address the caller wants or wants to be near, as "
+                                                           "they said it. Never a phone number or a person's name.")
     property_type: str | None = Field(default=None, description="apartment | villa | plot. Leave out unless the caller said.")
     bhk: Annotated[int | None, BeforeValidator(_bedrooms)] = None
     max_budget_inr: Rupees = Field(default=None, description="Upper budget in rupees, e.g. 5000000 for 'under 50 lakh'")
@@ -86,8 +89,8 @@ def _offer(p: Property, max_budget: int | None) -> dict:
 
 @tool("search_properties",
       "Search available properties by city, locality, type, BHK and budget. If the locality has none, the result lists "
-      "the closest available ones under 'nearby' with their distance. If nothing matches, 'closest' lists the best "
-      "alternatives and how they differ.",
+      "the closest available ones under 'nearby' with their distance and, if known, driving time. If nothing matches, "
+      "'closest' lists the best alternatives and how they differ.",
       SearchPropertiesArgs, industry=IND)
 async def search_properties(ctx: ToolContext, a: SearchPropertiesArgs) -> dict:
     said = (a.locality or "").lower().strip()
@@ -142,19 +145,36 @@ async def search_properties(ctx: ToolContext, a: SearchPropertiesArgs) -> dict:
         return out
 
     out["nearby"] = []
+    outside = False
+    if not asked:
+        home = {city.lower()} if city else set(city_of.values())
+        asked = await find_outside(a.locality or a.city or "", [x for x in areas if x.city.lower() in home])
+        outside = asked is not None
     if not asked:
         out["say"] = (f"'{a.locality or a.city}' isn't a known area, so don't guess what is near it. Check the "
                       "area name with the caller, or ask which other area suits them.")
         return out
-    near = sorted(((road_km(asked, area), p) for p in rows
-                   if p.status != "sold_out" and (area := area_of[p.id]) and area is not asked),
-                  key=lambda x: (x[0], x[1].price_min))
-    out["nearby"] = [_offer(p, a.max_budget_inr) | {"distance": f"about {max(1, round(km))} km from {asked.name}"}
-                     for km, p in near if km <= NEARBY_KM][:3]
+    options = [(p, area) for p in rows if p.status != "sold_out" and (area := area_of[p.id]) and area is not asked]
+    drives = await drives_from(asked, [area for _, area in options])
+    # Listed areas keep their own measured distance: it is an average of many trips, Mapbox's is one point to one point.
+    near = sorted(((drives[area.id][0] if outside and area.id in drives else road_km(asked, area), p, area)
+                   for p, area in options), key=lambda x: (x[0], x[1].price_min))
+    for km, p, area in [x for x in near if x[0] <= NEARBY_KM][:3]:
+        offer = _offer(p, a.max_budget_inr) | {"distance": f"about {max(1, round(km))} km from {asked.name}"}
+        if area.id in drives:
+            offer["drive"] = f"about {drives[area.id][1]} minutes by car, without traffic"
+        out["nearby"].append(offer)
     out["say"] = (f"Nothing suitable is available in {asked.name}. Say so, then offer the nearby projects with their "
                   "distance." if out["nearby"] else
                   f"Nothing suitable is available in or near {asked.name}. Ask which other area suits the caller, or "
                   "offer a call back.")
+    if outside:
+        out["say"] = f"The place was understood as '{asked.name}'; name it, so the caller can correct it. " + out["say"]
+    if outside or drives:  # Mapbox doesn't allow storing its results, so the tool log leaves them out
+        drop = {"drive", "distance"} if outside else {"drive"}
+        ctx.logged_result = {k: v for k, v in out.items() if k != "say"} | {
+            "nearby": [{k: v for k, v in n.items() if k not in drop} for n in out["nearby"]],
+            "not_logged": "Place and travel details came from Mapbox, which doesn't allow storing them."}
     return out
 
 

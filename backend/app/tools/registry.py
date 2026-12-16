@@ -27,6 +27,8 @@ class ToolContext:
     state: ConversationState
     business_timezone: str = "Asia/Kolkata"
     events: list[dict] = field(default_factory=list)  # side-channel events (e.g. handoff) for the session
+    # What the tool log keeps instead of the result, for data a provider doesn't allow storing. Set by the handler.
+    logged_result: dict | None = None
 
     @property
     def conversation_id(self) -> str:
@@ -131,6 +133,7 @@ def _confirmation_ok(ctx: ToolContext, name: str, args: BaseModel) -> bool:
 async def execute_tool(ctx: ToolContext, name: str, raw_arguments: str | dict, enabled: list[str]) -> dict:
     started = time.perf_counter()
     status, error, result = "success", None, None
+    ctx.logged_result = None
     args_dict: dict = {}
     spec = _REGISTRY.get(name)
     try:
@@ -171,7 +174,8 @@ async def execute_tool(ctx: ToolContext, name: str, raw_arguments: str | dict, e
         try:
             ctx.db.add(ToolExecution(
                 tenant_id=ctx.tenant_id, conversation_id=ctx.conversation_id, agent_id=ctx.agent_id,
-                tool_name=name, arguments=args_dict, result=result if isinstance(result, dict) else None,
+                tool_name=name, arguments=args_dict,
+                result=ctx.logged_result or (result if isinstance(result, dict) else None),
                 status=status, error=error, duration_ms=int((time.perf_counter() - started) * 1000),
             ))
             await ctx.db.commit()
